@@ -72,6 +72,22 @@ Todas as tabelas de dados públicos (`cities`, `neighborhoods`, `risk_scores`,
 `user_favorites` e `notifications` são restritas ao próprio usuário via
 `auth.uid() = user_id`.
 
+## Correções de dados (2026-07-19)
+
+Três correções pontuais aplicadas após o [Diagnóstico de Cobertura](Diagnostico-Cobertura):
+
+- **São Luís (MA)** não tinha nenhuma linha em `neighborhoods` — o bairro já
+  estava processado (geometria + `terrain_slope`/`hydro_proximity` reais),
+  só não tinha sido inserido por um bug de skip no script de upload. Inserido
+  manualmente (`scripts/fix_sao_luis_neighborhood.js`); São Luís agora tem 1
+  bairro com score de risco calculado normalmente pelo cron.
+- **`tide_code` duplicado** entre Areia Branca/RN (costeira) e Areia
+  Branca/SE (interior) — corrigido, SE ficou com `tide_code = null`
+  (`scripts/fix_areia_branca_tide_code.js`).
+- **8 bairros com `terrain_slope` placeholder (0,5)** — todos recalculados a
+  partir de SRTM real (2 com raster já disponível, 6 com recorte adicional
+  baixado via OpenTopography). 0 bairros com placeholder restante no banco.
+
 ## Retenção do histórico
 
 Para não deixar `risk_scores` crescer indefinidamente:

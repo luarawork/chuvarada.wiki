@@ -39,8 +39,24 @@ no repositório (CSV por cidade em `scripts/diagnostico_panorama_cidades.csv`).
    município pequeno. Na Bahia isso chega a ~65% dos registros. Limitação
    estrutural da fonte, não bug de pipeline — mas vale deixar visível no app.
 
+## Correções aplicadas (2026-07-19)
+
+As 3 correções de maior prioridade do diagnóstico já foram executadas no banco:
+
+1. **São Luís (MA)**: bairro inserido (`scripts/fix_sao_luis_neighborhood.js`),
+   cron rodado manualmente, score calculado com sucesso.
+2. **Areia Branca/SE**: `tide_code` duplicado removido
+   (`scripts/fix_areia_branca_tide_code.js`), cache órfão limpo.
+3. **8 bairros com `terrain_slope` placeholder**: todos recalculados a partir
+   de SRTM real — 2 com raster estadual já disponível, 6 com recorte adicional
+   baixado via OpenTopography (Fernando de Noronha/PE e Equador/RN, que
+   ficavam fora dos bounding boxes originais). 0 placeholders restantes.
+
 ## O que ainda não foi corrigido
 
-Este diagnóstico é só leitura — nenhuma das correções acima foi aplicada no
-banco ainda. Ver a seção "Recomendações" do relatório completo pra prioridade
-sugerida (o item 1, São Luís, é o de maior impacto com menor esforço).
+As demais recomendações do diagnóstico (ampliar o bbox do `process_bho.py`
+pra recalcular `hydro_proximity` de ~230 bairros, cadastrar `tide_code` pros
+151 municípios costeiros que faltam, corrigir a chave do
+`TIDE_CODE_OVERRIDES` pra evitar novas colisões de nome, validar o modelo de
+score com um evento de chuva real) seguem pendentes — ver a seção
+"Recomendações" do relatório completo.

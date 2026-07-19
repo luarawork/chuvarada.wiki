@@ -14,7 +14,8 @@ o risco de alagamento por bairro em tempo real, com atualização a cada 20 minu
 - Recife (PE) — modelo completo
 - Natal (RN) — modelo completo
 - Fortaleza, Maceió, Aracaju, João Pessoa — modelo parcial
-- São Luís, Teresina — dado mínimo
+- Teresina — dado mínimo
+- São Luís — dado mínimo (corrigido em 2026-07-19: bairro que faltava foi inserido, ver [Diagnóstico de Cobertura](Diagnostico-Cobertura))
 
 ## Páginas desta wiki
 
