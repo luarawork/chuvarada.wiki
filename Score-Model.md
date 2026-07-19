@@ -45,8 +45,52 @@ alerta no painel de detalhes do bairro.
 - O modelo é deliberadamente conservador: prefere alertar quando o risco real
   pode ser menor a ficar em silêncio quando o risco é real.
 
-## Validação
+## Validação histórica
 
-A validar contra eventos históricos de alagamento reportados pela Defesa
-Civil/imprensa nas cidades de cobertura completa, assim que houver histórico
-suficiente acumulado em `risk_events`.
+`historical_events` armazena eventos reais datados pra comparar contra o que
+o modelo teria calculado no período. Como as fontes originalmente previstas
+não tinham data por bairro, buscamos alternativas:
+
+### Tentativas
+
+- **S2ID (Sistema Integrado de Informações sobre Desastres) e dados abertos
+  da Prefeitura do Recife**: sem data por evento associável a bairro
+  específico — só contagem agregada, não utilizável pra validação temporal.
+- **Cemaden — histórico de alertas emitidos** (`cemaden.gov.br/alertas-emitidos`):
+  a página redireciona (HTTP 302) pra uma rota que não expõe os dados via
+  requisição simples — provavelmente carregada via JavaScript client-side.
+  Não foi possível extrair sem um navegador completo; não tentamos mais a
+  fundo dado que o INMET (abaixo) já resolveu.
+- **INMET/BDMEP** (`portal.inmet.gov.br/uploads/dadoshistoricos/{ano}.zip`):
+  funcionou. Cada ZIP anual traz um CSV por estação automática do Brasil
+  inteiro; localizamos as estações de Salvador (A401), Recife (A301) e
+  Natal (A304) e somamos a precipitação horária por dia.
+
+### Resultado
+
+Baixamos 2021–2025 (os 5 anos completos mais recentes) e marcamos como
+candidato a evento de alagamento todo dia com mais de 50mm acumulados em
+24h — limiar consistente com a regra de "solo saturado" do próprio modelo.
+
+| Cidade | Anos disponíveis | Dias processados | Eventos (>50mm/24h) |
+|---|---|---|---|
+| Salvador | 2021–2025 | 1.826 | 33 |
+| Recife | 2021–2023 | 1.095 | 8 |
+| Natal | 2021–2025 | 1.826 | 14 |
+
+**Recife só tem 3 dos 5 anos**: a estação automática A301 não aparece mais
+nos arquivos do INMET a partir de 2024 (não encontramos nenhuma outra
+estação cadastrada como "Recife" nesse período) — provável desativação, não
+investigamos a causa exata.
+
+55 eventos no total, importados em `historical_events` com
+`event_type='precipitacao_extrema'`, `source='inmet'`, `neighborhood_id=null`
+(granularidade de cidade — o INMET não tem estação por bairro) e o volume de
+chuva do dia em `raw_data`. Scripts: `scripts/process_inmet_extremes.py`
+(gera o JSON a partir dos CSVs) e `scripts/import_inmet_events.js` (importa
+pro Supabase).
+
+Ainda não comparamos score-por-score contra esses eventos (precisaria
+recalcular o clima histórico pro dia exato, e o Open-Meteo/OWM não guardam
+esse detalhe por bairro retroativamente) — por ora serve como um conjunto
+de datas reais conhecidas de chuva extrema pra sanity-check manual.
