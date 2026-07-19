@@ -22,6 +22,7 @@ o risco de alagamento por bairro em tempo real, com atualização a cada 20 minu
 - [Database](Database) — modelagem do banco de dados
 - [APIs](APIs) — fontes de dados e integrações
 - [Score Model](Score-Model) — modelo de risco
+- [Diagnóstico de Cobertura](Diagnostico-Cobertura) — levantamento de qualidade de dados do Nordeste (2026-07-19)
 
 ## Links úteis
 
