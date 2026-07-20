@@ -1,100 +1,42 @@
-# Modelagem do Banco de Dados
-
-Todas as tabelas vivem no Postgres do Supabase, com RLS habilitado em todas elas.
-
-## Diagrama ER (texto)
-
-```
-cities 1───* neighborhoods 1───* risk_scores
-                              1───* risk_events
-                              1───* user_favorites
-                              1───* notifications
-cities 1───* tide_cache
-cities 1───* weather_cache
-auth.users 1───* user_favorites
-auth.users 1───* notifications
-```
+# Banco de Dados
 
 ## Tabelas
 
-### cities
-| campo | tipo | descrição |
-|---|---|---|
-| id | uuid | PK |
-| name | text | nome da cidade |
-| state | text | UF |
-| lat, lng | float | coordenadas do centro da cidade |
-| tide_code | text | código CPTEC da tábua de maré (null se não aplicável) |
-| data_level | text | `full` / `partial` / `minimal` |
-| active | boolean | se a cidade está sendo processada pelo cron |
+**cities** — 1.794 municípios do Nordeste
+- id, name, state, lat, lng, tide_code, data_level (full/partial/minimal), active
 
-### neighborhoods
-| campo | tipo | descrição |
-|---|---|---|
-| id | uuid | PK |
-| city_id | uuid | FK → cities |
-| name | text | nome do bairro |
-| geometry | jsonb | polígono GeoJSON |
-| terrain_slope | float | declividade normalizada (0 = plano, 1 = íngreme) |
-| hydro_proximity | float | proximidade de corpo d'água (0 = longe, 1 = muito próximo) |
-| is_coastal | boolean | dentro de 2km da costa |
+**neighborhoods** — 7.117 bairros/distritos
+- id, city_id, name, geometry (GeoJSON), terrain_slope, hydro_proximity, is_coastal, name_source (bairro/subdistrito/distrito)
+- name_source adicionado em 19/07/2026 para diferenciar bairros nomeados de distritos usados como fallback
 
-### risk_scores
-Série temporal com o score calculado a cada rodada do cron (20min). Guarda o
-score final, o nível (`normal`/`attention`/`critical`) e todas as variáveis
-brutas usadas no cálculo, para permitir auditoria e o gráfico de histórico.
-Índice em `(neighborhood_id, calculated_at desc)` para consultas rápidas de
-histórico por bairro.
+**risk_scores** — série temporal de scores por bairro (atualizada a cada 20min)
+- id, neighborhood_id, score, level (normal/attention/critical), rain_1h, rain_72h, rain_peak_3h, terrain_slope, hydro_proximity, tide_level, wind_speed, wind_direction, humidity, pressure, auto_critical, auto_critical_reason, calculated_at
+- rain_peak_3h adicionado em 19/07/2026 (substitui rain_intensity)
 
-### risk_events
-Um registro por "episódio" de risco crítico em um bairro — abre quando o nível
-vira `critical` e fecha (`ended_at`) quando volta a cair. Usado para linha do
-tempo de eventos notáveis, não para o histórico de score bruto.
+**risk_events** — eventos notáveis (início/fim de períodos em determinado nível)
+- id, neighborhood_id, level, peak_score, started_at, ended_at
 
-### tide_cache
-Cache mensal da tábua de maré do CPTEC (`data` guarda o objeto completo com
-dias/horários/alturas + `max_level`/`min_level` do mês). Evita bater no CPTEC
-a cada request.
+**tide_cache** — cache mensal da tábua de marés por estação
+- id, city_id, month, year, data (jsonb), cached_at
 
-### weather_cache
-Última leitura do OpenWeatherMap por cidade, renovada a cada 20 minutos.
+**weather_cache** — cache de clima por célula geográfica (~5km)
+- id, city_id, rain_1h, rain_72h, rain_peak_3h, wind_speed, wind_direction, humidity, pressure, fetched_at
 
-### user_favorites / notifications
-Estrutura pronta para quando o fluxo de autenticação/UI for implementado.
-RLS restringe cada usuário aos próprios registros (`auth.uid() = user_id`).
+**user_favorites** — bairros salvos por usuário
+- id, user_id (auth.users, nullable), neighborhood_id
 
-## RLS Policies
+**notifications** — histórico de notificações push
+- id, user_id, neighborhood_id, level, message, sent_at
 
-Todas as tabelas de dados públicos (`cities`, `neighborhoods`, `risk_scores`,
-`risk_events`, `tide_cache`, `weather_cache`) têm policy de leitura pública
-(`for select using (true)`) — qualquer cidadão pode consultar sem login.
+**historical_events** — eventos históricos para validação do modelo
+- id, city_id, neighborhood_id (nullable), event_type, event_date, source, raw_data
+- 55 eventos importados (precipitação extrema INMET, Salvador/Recife/Natal)
 
-`user_favorites` e `notifications` são restritas ao próprio usuário via
-`auth.uid() = user_id`.
-
-## Correções de dados (2026-07-19)
-
-Três correções pontuais aplicadas após o [Diagnóstico de Cobertura](Diagnostico-Cobertura):
-
-- **São Luís (MA)** não tinha nenhuma linha em `neighborhoods` — o bairro já
-  estava processado (geometria + `terrain_slope`/`hydro_proximity` reais),
-  só não tinha sido inserido por um bug de skip no script de upload. Inserido
-  manualmente (`scripts/fix_sao_luis_neighborhood.js`); São Luís agora tem 1
-  bairro com score de risco calculado normalmente pelo cron.
-- **`tide_code` duplicado** entre Areia Branca/RN (costeira) e Areia
-  Branca/SE (interior) — corrigido, SE ficou com `tide_code = null`
-  (`scripts/fix_areia_branca_tide_code.js`).
-- **8 bairros com `terrain_slope` placeholder (0,5)** — todos recalculados a
-  partir de SRTM real (2 com raster já disponível, 6 com recorte adicional
-  baixado via OpenTopography). 0 bairros com placeholder restante no banco.
+## RLS
+- Leitura pública: cities, neighborhoods, risk_scores, risk_events, tide_cache, weather_cache
+- Linha própria (auth.uid()): user_favorites, notifications
 
 ## Retenção do histórico
-
-Para não deixar `risk_scores` crescer indefinidamente:
-
-- **Últimas 24h**: granularidade total (um registro a cada 20min).
-- **24h a 2 semanas**: agregado para 1 registro por hora.
-- **Além de 2 semanas**: agregado para 1 registro por dia.
-
-Implementado via `pg_cron` (`scripts/sql/004_retention.sql`), rodando
-diariamente às 3h.
+- Últimas 24h: granularidade de 20min (dado bruto)
+- 2 semanas: agregado por hora
+- Além disso: agregado por dia (via pg_cron)

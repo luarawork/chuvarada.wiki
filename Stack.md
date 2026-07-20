@@ -1,26 +1,36 @@
 # Stack Técnico
 
 ## Frontend
-
 - Next.js 14 + TypeScript
 - Tailwind CSS
 - Leaflet.js + OpenStreetMap (CartoDB Dark Matter)
 - Turf.js (análise geoespacial)
-- GeoTIFF.js (leitura de altimetria)
 - Framer Motion (animações)
-- Recharts (gráfico de histórico)
+- Recharts (gráfico de histórico de score)
 - next-pwa (Progressive Web App)
 
 ## Backend / Dados
-
 - Supabase (PostgreSQL + Auth + Realtime + Storage)
-- Cron job a cada 20 minutos (`/api/cron/update`)
+- Cron job a cada 20 minutos (app/api/cron/update)
+- Pool pg direto para inserts em lote
+
+## Clima
+- Open-Meteo (substituiu OpenWeatherMap em 19/07/2026)
+- Motivo da troca: OpenWeatherMap não tem histórico no plano gratuito — rain_72h estava sendo calculado a partir de previsão futura, não de chuva observada real. Open-Meteo tem past_days com dado observado real e é gratuito sem chave de API.
+- Rate limiting interno: contador de chamadas/hora, fallback para cache expirado, modo WEATHER_CACHE_ONLY para desenvolvimento
+
+## Maré
+- CPTEC/INPE (scraping HTML da tábua oficial da Marinha do Brasil)
+- lib/cptec.ts via cheerio
+- Cache mensal no Supabase
+- Fallback para nível neutro (0,5) se CPTEC cair
+- 91 municípios costeiros com tide_code (de 171 costeiros no total)
+- Municípios a >80km de qualquer estação ficam sem tide_code (decisão deliberada)
 
 ## Pré-processamento
-
-- Python + GDAL + Geopandas + Rasterio
-- Scripts em `/scripts/`
+- Python + geopandas + rasterio + shapely + pyogrio
+- Scripts em /scripts/
+- Dados brutos em dados-brutos/ (fora do git para arquivos grandes)
 
 ## Deploy
-
-- Plano futuro (Netlify)
+- Plano futuro (Netlify cogitado)
