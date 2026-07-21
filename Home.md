@@ -4,7 +4,7 @@ Mapa de risco de alagamento em tempo real para o Nordeste brasileiro.
 Civic tech com personalidade — confiável mas humano.
 
 ## O que é
-O Chuvarada cruza dados públicos de clima, terreno, hidrografia e maré para estimar o risco de alagamento por bairro em tempo real, com atualização a cada 20 minutos.
+O Chuvarada cruza dados públicos de clima, terreno, hidrografia e maré para estimar o risco de alagamento por bairro em tempo real, com atualização a cada hora.
 
 ## Cobertura atual
 - 9 estados (todo o Nordeste)

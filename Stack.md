@@ -11,13 +11,14 @@
 
 ## Backend / Dados
 - Supabase (PostgreSQL + Auth + Realtime + Storage)
-- Cron job a cada 20 minutos (app/api/cron/update)
+- Cron job a cada hora (app/api/cron/update)
 - Pool pg direto para inserts em lote
 
 ## Clima
 - Open-Meteo (substituiu OpenWeatherMap em 19/07/2026)
 - Motivo da troca: OpenWeatherMap não tem histórico no plano gratuito — rain_72h estava sendo calculado a partir de previsão futura, não de chuva observada real. Open-Meteo tem past_days com dado observado real e é gratuito sem chave de API.
-- Rate limiting interno: contador de chamadas/hora, fallback para cache expirado, modo WEATHER_CACHE_ONLY para desenvolvimento
+- Busca por célula geográfica de ~10km (grade 0,1°, lib/grid.ts) — bairros próximos reaproveitam a mesma chamada de clima
+- Rate limiting interno: contador de chamadas/dia (9.500, reset à meia-noite UTC — a cota real do plano gratuito é 10.000/dia), fallback para cache expirado, modo WEATHER_CACHE_ONLY para desenvolvimento
 
 ## Maré
 - CPTEC/INPE (scraping HTML da tábua oficial da Marinha do Brasil)
