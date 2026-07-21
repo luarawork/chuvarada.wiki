@@ -1,20 +1,21 @@
 # Chuvarada
 
-Mapa de risco de alagamento em tempo real para o Nordeste brasileiro.
+Mapa de risco de alagamento em tempo real para o Brasil.
 Civic tech com personalidade — confiável mas humano.
 
 ## O que é
 
 O Chuvarada cruza dados públicos de clima, altimetria e hidrografia para estimar
-o risco de alagamento por bairro em tempo real, com atualização a cada 20 minutos.
+o risco de alagamento por bairro em tempo real, com atualização a cada hora.
 
-## Cidades cobertas
+## Cobertura atual
 
-- Salvador (BA) — modelo completo
-- Recife (PE) — modelo completo
-- Natal (RN) — modelo completo
-- Fortaleza, Maceió, Aracaju, João Pessoa — modelo parcial
-- São Luís, Teresina — dado mínimo
+16 estados (Nordeste + Sul + Sudeste), 4.653 municípios, 24.556 bairros/distritos
+com score calculado (100%) — expandido de 9 estados (só Nordeste) em 21/07/2026.
+
+- Salvador (BA), Recife (PE), Natal (RN) — modelo completo (bairro real + hidrografia local)
+- Demais capitais do Nordeste — modelo parcial ou dado mínimo, conforme disponibilidade de shapefile municipal
+- PR, SC, RS, SP, RJ, MG, ES — setores censitários do IBGE (Censo 2022), SRTM e hidrografia nacional (BHO/ANA)
 
 ## Páginas desta wiki
 
