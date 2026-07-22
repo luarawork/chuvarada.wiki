@@ -62,7 +62,7 @@ Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback 
 
 **Natal, 18-19/07/2026**: 102mm em 24h — modelo classificou corretamente como crítico.
 
-**Natal, 21/07/2026**: 17 pontos de alagamento noticiados na cidade — 13 de 13 bairros correspondentes já estavam em crítico no modelo. Esse mesmo incidente expôs uma race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida no mesmo dia.
+**Natal, 21/07/2026 — validação oficial do modelo**: 17 pontos de alagamento noticiados na cidade (fonte: STTU) — **13 de 13 bairros correspondentes** já estavam em crítico no modelo, com `rain_72h` entre 127-147mm via MERGE (contra ~30mm que o Open-Meteo sozinho reportava no mesmo período — a diferença que justifica manter o MERGE como fonte prioritária de chuva acumulada/pico, ver [APIs](APIs)). Esse mesmo incidente expôs uma race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida no mesmo dia. Esta é a validação mais forte que o modelo teve até hoje — substitui o item "validar modelo com evento real" que seguia pendente desde o diagnóstico de 19/07 (ver [Diagnóstico de Cobertura](Diagnostico-Cobertura)).
 
 **Rio Grande do Sul, frente fria (expansão Sul/Sudeste)**: ~95% dos bairros do estado em atenção/crítico simultaneamente — padrão consistente com chuva frontal cobrindo o estado inteiro, diferente do padrão localizado/convectivo do Nordeste. Validação qualitativa de que o modelo responde de forma coerente a um regime de chuva bem diferente do que foi originalmente calibrado.
 

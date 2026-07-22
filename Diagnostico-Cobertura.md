@@ -52,11 +52,33 @@ As 3 correções de maior prioridade do diagnóstico já foram executadas no ban
    baixado via OpenTopography (Fernando de Noronha/PE e Equador/RN, que
    ficavam fora dos bounding boxes originais). 0 placeholders restantes.
 
-## O que ainda não foi corrigido
+## Correções aplicadas (2026-07-21)
 
-As demais recomendações do diagnóstico (ampliar o bbox do `process_bho.py`
-pra recalcular `hydro_proximity` de ~230 bairros, cadastrar `tide_code` pros
-151 municípios costeiros que faltam, corrigir a chave do
-`TIDE_CODE_OVERRIDES` pra evitar novas colisões de nome, validar o modelo de
-score com um evento de chuva real) seguem pendentes — ver a seção
-"Recomendações" do relatório completo.
+As 4 recomendações que seguiam pendentes deste diagnóstico foram revisadas:
+
+1. **bbox do `process_bho.py`**: já tinha sido alargado numa sessão anterior
+   (`NORDESTE_BBOX` -49,5/-19,0/-31,5/-1,5), mas a Bahia nunca tinha sido
+   reprocessada com o bbox novo — só MA/PB/PI/PE. Reprocessado: os zeros de
+   `hydro_proximity` na Bahia caíram de 102 pra 12 (os 12 restantes são
+   município do interior semiárido sem nenhum corpo d'água mapeado nas
+   proximidades — valor correto, não bug).
+2. **Colisão do `TIDE_CODE_OVERRIDES`**: confirmada uma colisão real já
+   materializada no banco (Candeias-MG, interior, tinha recebido por engano
+   o `tide_code` do Porto de Aratu-BA por causa da chave sem UF). Corrigido o
+   dado e a chave do objeto (agora `"Nome::UF"`). Nenhuma outra colisão
+   double-assigned encontrada numa varredura completa do banco.
+3. **Validação do modelo com evento real**: já tem uma validação forte — ver
+   [Score Model](Score-Model).
+4. **`tide_code` de municípios costeiros**: confirmado que o catálogo do
+   CPTEC (~44 estações) já está 100% mapeado no `TIDE_CODE_OVERRIDES`,
+   incluindo Sul/Sudeste — nenhuma estação nova encontrada pra cadastrar. Os
+   municípios costeiros sem `tide_code` (184 hoje, contando os 16 estados —
+   o número "151" original era só pros 9 estados do Nordeste) refletem uma
+   limitação real de cobertura do CPTEC, não uma lacuna no nosso
+   mapeamento. A tábua de marés do CPTEC segue fora do ar (confirmado
+   de novo nesta revisão — página estática responde, tabela de dados vem
+   vazia).
+
+Este diagnóstico (19/07) e sua continuação estão preservados aqui como
+registro histórico; o estado atual consolidado da cobertura está em
+[Cobertura](Cobertura).

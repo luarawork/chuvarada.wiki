@@ -16,8 +16,8 @@ O Chuvarada cruza dados públicos de clima, terreno, hidrografia e maré para es
 - 110 de 292 municípios costeiros (37,7%) com dado de maré cadastrado
 
 - Salvador (BA), Recife (PE), Natal (RN) — modelo completo (bairro real + hidrografia local)
-- 91 cidades com modelo parcial (hidrografia/shapefile local adicional)
-- Demais 4.559 cidades — modelo mínimo: clima, terreno e hidrografia nacional (BHO/ANA), sem refinamento local
+- 163 cidades com modelo parcial (hidrografia/shapefile local adicional — ver [Cobertura](Cobertura))
+- Demais 4.487 cidades — modelo mínimo: clima, terreno e hidrografia nacional (BHO/ANA), sem refinamento local
 
 ## Limitações conhecidas
 

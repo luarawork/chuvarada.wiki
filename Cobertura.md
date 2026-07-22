@@ -30,8 +30,20 @@ Sul e Sudeste entraram antes de Centro-Oeste e Norte por concentrarem mais popul
 | Nível | Cidades | O que tem |
 |---|---:|---|
 | `full` | 3 | Salvador (BA), Recife (PE), Natal (RN) — bairro real do IBGE + hidrografia municipal própria, combinada com a BHO nacional |
-| `partial` | 91 | Hidrografia local/regional adicional e/ou shapefile municipal de bairro (ex: Aracaju), sem o refinamento completo das 3 `full` |
-| `minimal` | 4.559 | Bairro/distrito do Censo 2022 + terreno (SRTM) + hidrografia nacional (BHO) — sem nenhum refinamento local |
+| `partial` | 163 | Hidrografia local/regional adicional e/ou shapefile municipal de bairro (ex: Aracaju, Teresina, os 71 municípios de Sergipe com SERhidro), sem o refinamento completo das 3 `full` |
+| `minimal` | 4.487 | Bairro/distrito do Censo 2022 + terreno (SRTM) + hidrografia nacional (BHO) — sem nenhum refinamento local |
+
+Revisado em 21/07/2026 (91 → 163): o critério antigo de `partial` exigia
+cidade costeira **e** shapefile de bairro real ao mesmo tempo, deixando de
+fora cidades sem litoral com refinamento real (caso de Teresina) e todo o
+estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro integrada
+via `max()` com a BHO, não só a capital). Uma varredura à parte por
+"≥80% dos bairros com nome real" (sem olhar hidrografia) encontra mais
+384 municípios em `minimal` espalhados pelo país — não promovidos, porque
+isso reflete o Censo 2022 do IBGE já vir granular na maioria dos
+municípios, não trabalho de processamento local dedicado (ver
+[RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md)
+pra critério completo).
 
 `minimal` não significa "sem dado" — todo bairro em qualquer nível tem score calculado normalmente. A diferença é a precisão da hidrografia e, em alguns casos, se a unidade geográfica é um bairro urbano de verdade ou uma aproximação por distrito administrativo (ver abaixo).
 
