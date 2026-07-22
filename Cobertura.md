@@ -30,18 +30,29 @@ Sul e Sudeste entraram antes de Centro-Oeste e Norte por concentrarem mais popul
 | Nível | Cidades | O que tem |
 |---|---:|---|
 | `full` | 3 | Salvador (BA), Recife (PE), Natal (RN) — bairro real do IBGE + hidrografia municipal própria, combinada com a BHO nacional |
-| `partial` | 163 | Hidrografia local/regional adicional e/ou shapefile municipal de bairro (ex: Aracaju, Teresina, os 71 municípios de Sergipe com SERhidro), sem o refinamento completo das 3 `full` |
-| `minimal` | 4.487 | Bairro/distrito do Censo 2022 + terreno (SRTM) + hidrografia nacional (BHO) — sem nenhum refinamento local |
+| `partial` | 162 | Hidrografia local/regional adicional real e integrada (Aracaju + os 71 municípios de Sergipe com SERhidro), sem o refinamento completo das 3 `full` |
+| `minimal` | 4.488 | Bairro/distrito do Censo 2022 + terreno (SRTM) + hidrografia nacional (BHO) — sem nenhum refinamento local |
 
-Revisado em 21/07/2026 (91 → 163): o critério antigo de `partial` exigia
+O que foi de fato integrado como hidrografia local, hoje:
+- **Recife** — hidrografia municipal (Secretaria de Meio Ambiente): ✅ integrada.
+- **Sergipe** — SERhidro/SEMAC (71 municípios, não só Aracaju): ✅ integrada.
+- **Paraíba** — AESA: ❌ identificada e baixada, **não** integrada (nunca gerou `UPDATE` em `hydro_proximity`).
+- **Ceará** — IPECE: ❌ identificada, geoportal **inacessível** durante toda a tentativa.
+
+Revisado em 21/07/2026 (91 → 162): o critério antigo de `partial` exigia
 cidade costeira **e** shapefile de bairro real ao mesmo tempo, deixando de
-fora cidades sem litoral com refinamento real (caso de Teresina) e todo o
-estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro integrada
-via `max()` com a BHO, não só a capital). Uma varredura à parte por
-"≥80% dos bairros com nome real" (sem olhar hidrografia) encontra mais
-384 municípios em `minimal` espalhados pelo país — não promovidos, porque
+fora todo o estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro
+integrada via `max()` com a BHO, não só a capital). Teresina (PI) também
+tinha sido promovida numa primeira passada por ter 100% dos bairros com
+nome real — **revertido**: essa tentativa de shapefile municipal
+específico foi bloqueada por WAF/JS (ver [APIs](APIs)), então o nome real
+de Teresina vem do Censo 2022 puro, mesma categoria dos 384 municípios
+abaixo, não de processamento local dedicado. Uma varredura à parte por
+"≥80% dos bairros com nome real" (sem olhar hidrografia) encontra **384
+municípios** em `minimal` espalhados pelo país — não promovidos, porque
 isso reflete o Censo 2022 do IBGE já vir granular na maioria dos
 municípios, não trabalho de processamento local dedicado (ver
+[Database](Database) e
 [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md)
 pra critério completo).
 

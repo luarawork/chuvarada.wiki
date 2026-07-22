@@ -65,10 +65,18 @@ Códigos das estações principais (Nordeste): Salvador/BA 40140, Recife/PE 3064
 - Usado para `terrain_slope` por bairro (declividade média dentro do polígono).
 
 ## Hidrografias locais
-- **Recife**: Faixas Marginais dos Recursos Hídricos (Prefeitura do Recife). Integrada.
-- **Sergipe**: Hidrografia Sergipe (SERhidro/SEMAC). Integrada — combinada com a BHO via `max()` por bairro, nunca substitui.
-- **Paraíba**: Drenagem Principal + Rios da Paraíba (AESA). Baixada, ainda não integrada ao cálculo final (PB já tem 100% de `hydro_proximity` real via BHO).
-- **Ceará (IPECE)**: pesquisada, geoportal inacessível para download.
+
+| Fonte | Status |
+|---|---|
+| Recife — Faixas Marginais dos Recursos Hídricos (Prefeitura) | ✅ Integrada |
+| Sergipe — SERhidro/SEMAC | ✅ Integrada |
+| Paraíba — AESA (Drenagem Principal + Rios da Paraíba) | ⛔ Identificada, não integrada |
+| Ceará — IPECE/IDE-CE | ⛔ Identificada, não integrada |
+
+- **Recife**: `process_hydro_recife.py` combina com a BHO regional (prioriza dado local, completa com BHO numa vizinhança de ~11km). Integrada.
+- **Sergipe**: `process_hydro_sergipe.py` combina com a BHO via `max()` por bairro, nunca substitui. Integrada — estado inteiro, não só Aracaju.
+- **Paraíba (AESA)**: baixada, mas **nunca gerou UPDATE em `hydro_proximity`** — o cruzamento com a BHO nacional (já com 100% de cobertura em PB) não foi concluído. Fica como melhoria de precisão futura, não como correção de lacuna.
+- **Ceará (IPECE)**: **geoportal inacessível durante toda a tentativa** — nunca chegou a ser baixada. Sem fonte alternativa avaliada com sucesso até hoje.
 
 ## Bairros municipais
 - **Aracaju (SE)**: MapAju/SIUGWEB — obtido, geoportal oficial ativo, exportação direta. Geometria oficial de bairro real, não setor censitário.

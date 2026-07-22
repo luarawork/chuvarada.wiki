@@ -4,6 +4,7 @@
 
 **cities** — 4.653 municípios (16 estados)
 - `id`, `name`, `state`, `lat`, `lng`, `tide_code`, `data_level` (full/partial/minimal), `active`
+- **Nota sobre `data_level` e granularidade natural do Censo** (21/07/2026): 384 municípios têm `name_source='bairro'` por granularidade natural do Censo 2022, sem processamento adicional de hidrografia local ou maré. Foram mantidos em `data_level='minimal'` porque a granularidade de bairro por si só não justifica upgrade — o critério é qualidade dos dados de risco, não nomenclatura. Ver [Cobertura](Cobertura) pros 3 casos que de fato têm processamento local integrado (`partial`/`full`).
 
 **neighborhoods** — 24.556 bairros/distritos/subdistritos
 - `id`, `city_id`, `name`, `geometry` (GeoJSON, fonte original), `geometry_simplified` (GeoJSON simplificado, Douglas-Peucker ~100m — migração 021), `terrain_slope`, `hydro_proximity`, `is_coastal`, `name_source` (bairro/subdistrito/distrito/setor), `centroid_lat`/`centroid_lng` (migração 019, indexado)
