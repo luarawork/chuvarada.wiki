@@ -11,85 +11,155 @@
 | INMET (API horária) | ⛔ Não integrado — token necessário |
 | ANA/BHO, IBGE, NASA SRTM | ✅ Ativo — base geográfica de todo o país |
 
-## MERGE/CPTEC (precipitação — satélite + pluviômetros)
-- Combina satélite (GPM/IMERG) e pluviômetros do INMET numa grade de ~10km, publicado pelo CPTEC/INPE.
-- Fonte principal de `rain_72h` e `rain_peak_3h` em todo o país.
-- `scripts/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache`.
-- Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — corrige uma race condition real descoberta no incidente de Natal (21/07/2026): rodar os dois em paralelo fazia parte dos bairros lerem célula já atualizada, parte lerem célula ainda não tocada nessa rodada.
+## MERGE/CPTEC — precipitação (fonte principal)
+
+**Status: ATIVO**
+
+Funde estimativas do satélite GPM/IMERG-Late com a rede de pluviômetros do INMET, publicado pelo CPTEC/INPE.
+
+- URL base: `https://ftp.cptec.inpe.br/modelos/tempo/MERGE/GPM/`
+- Formato: GRIB2 (lido com `rasterio`)
+- Resolução: ~0,1° (~10km) · Latência: ~3,5h (produto Late Run)
+- Cobertura: Brasil inteiro · Autenticação: nenhuma (diretório HTTPS público)
+- `scripts/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache`
+- Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — corrige a race condition do incidente de Natal (21/07/2026): rodar os dois em paralelo fazia parte dos bairros lerem célula já atualizada, parte lerem célula ainda não tocada nessa rodada.
 - Dificuldade encontrada: um quadrante do Maranhão baixou truncado uma vez (HTTP 200 mas arquivo cortado) — corrigido com validação completa do raster antes de mesclar.
 
-## Open-Meteo (clima secundário, camada 1)
-- Gratuito, sem chave de API.
+Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_peak_3h` (máximo horário dos últimos 3 arquivos HOURLY_NOW).
+
+**Validação com evento real** — Natal, 18-19/07/2026: MERGE registrou 127-147mm/72h contra ~30mm do Open-Meteo no mesmo período; o MERGE estava correto (17 pontos de alagamento confirmados pela STTU). Ver [Score Model](Score-Model) pra validação completa.
+
+## Open-Meteo — variáveis secundárias
+
+**Status: ATIVO (camada 1 para `rain_1h`, vento, umidade, pressão)**
+
 - Endpoint: `https://api.open-meteo.com/v1/forecast`
-- Parâmetros: `hourly=precipitation`, `past_days=3`, `forecast_days=1`
-- Dados: `rain_1h`, `rain_peak_3h`/`rain_72h` (comparados com o MERGE via `getBestRainData()`, usa o maior valor), vento, umidade, pressão
-- **Histórico de posição na arquitetura**: substituiu a OpenWeatherMap em 19/07 (plano gratuito da OpenWeatherMap não tinha endpoint de histórico — `rain_72h` vinha de previsão futura, não de chuva observada). Foi rebaixada para reserva em 21/07 numa tentativa de migrar pra WeatherAPI.com, e **voltou a ser camada 1 no mesmo dia** — a cota real (10.000/dia) é maior que o plano gratuito da WeatherAPI (3.333/dia), e o plano Business contratado da WeatherAPI só vale até 28/07/2026.
-- Cache: TTL de 24h se a célula está seca, 3h se o MERGE mostra chuva ativa.
-- Rate limiting: contador diário de chamadas, fallback pra cache expirado.
-- Modo de desenvolvimento: `WEATHER_CACHE_ONLY=true`.
+- Sem chave de API, sem cadastro · Limite gratuito: 10.000 chamadas/dia · Limite interno: 9.500/dia
+- `hourly=precipitation`, `past_days=3`, `forecast_days=1`
+- Cache: TTL 24h se a célula está seca, 3h se o MERGE mostra chuva ativa
+- Modo de desenvolvimento: `WEATHER_CACHE_ONLY=true`
 
-## WeatherAPI.com (camada 2 — fallback de emergência)
-- Usada só quando a Open-Meteo falha ou esgota a cota do dia.
-- Endpoint: `https://api.weatherapi.com/v1/forecast.json` (não `current.json` — só o `forecast.json` devolve a série horária necessária pra `rain_intensity`).
-- Precisa de `WEATHERAPI_KEY` configurada.
-- Quando ativa, `rain_72h`/`rain_peak_3h` vêm direto do MERGE (ou do cache, se o MERGE também estiver indisponível) — a WeatherAPI não tem uma janela de 72h sem custo extra de chamadas.
+**Histórico de posição na arquitetura**: substituiu a OpenWeatherMap (o plano gratuito da OpenWeatherMap não tinha endpoint de histórico — `rain_72h` vinha de previsão futura, não de chuva observada). Foi rebaixada pra camada 2 numa tentativa de migrar pra WeatherAPI.com, e voltou a ser camada 1 no mesmo dia — a cota real (10.000/dia) é maior que o plano gratuito da WeatherAPI (3.333/dia), e o plano Business contratado da WeatherAPI só vale até 28/07/2026.
 
-## CPTEC/INPE (maré) — **INATIVO**
-- Scraping HTML da tábua de marés da Marinha do Brasil.
-- URL: `http://ondas.cptec.inpe.br/~rondas/mares/index.php?cod={codigo}&mes={MM}&ano={AA}`
-- **Status atual: fora do ar.** Confirmado por inspeção direta do HTML — não é mudança de layout quebrando o parser, a página retorna uma tabela genuinamente vazia pra qualquer estação/mês/ano testado, incluindo meses passados.
-- Investigado como alternativa: o webservice estruturado antigo da Marinha foi descontinuado em 2018. A fonte real hoje é um PDF anual por estação (`marinha.mil.br/chm/.../tabua_{ano}_0.pdf`), tecnicamente parseável via `pdfplumber` (testado com um exemplo de 2023) — mas as páginas de listagem necessárias pra descobrir a URL de cada estação pro ano corrente retornam 403 (WAF), e o padrão de URL de anos anteriores não se estende a 2026 (404).
-- **Decisão**: formalizar o fallback neutro (0,5) em vez de investir agora na integração com o PDF. `EMPTY_TIDE_RETRY_HOURS=24` evita bater no endpoint morto a cada ciclo de cron por cidade costeira.
+## WeatherAPI.com — fallback de emergência
+
+**Status: ATIVO (camada 2)**
+
+- Endpoint: `https://api.weatherapi.com/v1/forecast.json` (não `current.json` — só o `forecast.json` devolve a série horária necessária)
+- Precisa de `WEATHERAPI_KEY` configurada · Limite gratuito: ~3.333/dia (100K/mês) · Limite interno: 3.000/dia
+- Plano Business contratado: 333.333/dia, válido só até 28/07/2026 (não é solução durável — por isso não virou fonte primária)
+- Usada só quando a Open-Meteo falha ou esgota a cota do dia
+- Quando ativa, `rain_72h`/`rain_peak_3h` continuam vindo do MERGE (ou do cache) — a WeatherAPI não tem janela de 72h sem custo extra de chamadas
+
+## CPTEC/INPE — maré
+
+**Status: INATIVO** (serviço degradado do lado do órgão, confirmado múltiplas vezes)
+
+- URL: `http://ondas.cptec.inpe.br/~rondas/mares/index.php?cod={codigo}&mes={MM}&ano={AA}` — só responde em HTTP puro, upgrade forçado pra HTTPS falha (`SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL`)
+- **Status confirmado por inspeção direta do HTML**: não é mudança de layout quebrando o parser — a página retorna uma tabela genuinamente vazia (`<div class="tabua">` sem linhas) pra qualquer estação/mês/ano testado, incluindo meses passados. O catálogo de estações (dropdown "Selecione outro local") continua respondendo normalmente — 44 estações no Brasil inteiro, das quais 38 caem dentro dos 16 estados cobertos e já estão mapeadas em `cities.tide_code` (ver abaixo); as demais (Pará, Amapá, Amazonas, Ilha da Trindade) ficam fora da cobertura atual do app.
+- Investigado como alternativa: o webservice estruturado da Marinha foi descontinuado em 2018. A fonte real hoje é um PDF anual por estação (`marinha.mil.br/chm/.../tabua_{ano}_0.pdf`), tecnicamente parseável via `pdfplumber` (testado com um exemplo de anos anteriores) — mas as páginas de listagem necessárias pra descobrir a URL de cada estação no ano corrente retornam 403 (WAF).
+- **Decisão**: formalizar o fallback neutro (0,5) em vez de investir agora na integração com o PDF.
 - Cache: mensal no Supabase (1 entrada por cidade por mês, quando havia dado).
-- 110 municípios costeiros têm `tide_code` cadastrado (de 292 costeiros no total, 37,7%).
-- Municípios a >80km de qualquer estação ficam sem `tide_code` (decisão deliberada, distinta da falta de dado por fonte fora do ar).
+- 292 municípios costeiros no total; 108 deles têm `tide_code` cadastrado (~37%).
+- Municípios a mais de 80km de qualquer estação ficam sem `tide_code` — decisão deliberada, distinta da falta de dado por fonte fora do ar.
 
-Códigos das estações principais (Nordeste): Salvador/BA 40140, Recife/PE 30645, Natal/RN 30461, Fortaleza/CE 30340, Maceió/AL 30725, Aracaju/SE 30825, João Pessoa/Cabedelo/PB 30540, São Luís/MA 30120, Luís Correia/PI 30225, Fernando de Noronha/PE 30955.
+Impacto no modelo: a variável de maré (peso 8%) fica sempre em 0,5. A regra automática 2 (maré alta + chuva costeira) nunca dispara enquanto o CPTEC estiver inativo.
 
-## ANA / BHO (hidrografia nacional)
-- Geopackage nacional: `geoft_bho_curso_dagua.gpkg` (2,7GB, Brasil inteiro, 2.751.685 feições).
-- Cobre todos os 16 estados atuais.
-- `process_bho.py` reescrito para usar **STRtree** (índice espacial do shapely) em vez de `unary_union` + loop — a abordagem antiga não terminou em 64 minutos pra Sul/Sudeste.
-- Complementado por hidrografia local onde disponível (Recife, Sergipe — Paraíba baixada, ainda não integrada).
+## ANA / BHO — hidrografia nacional
 
-## IBGE / Setores Censitários 2022
+**Status: ATIVO**
+
+- Geopackage nacional: `geoft_bho_curso_dagua.gpkg` (2,7GB, Brasil inteiro, 2.751.685 feições)
+- `process_bho.py` usa **STRtree** (índice espacial do shapely) em vez de `unary_union` + loop — a abordagem antiga não terminava em tempo viável pra Sul/Sudeste
+- Bbox usado no `read_file` (pushdown, evita carregar o Brasil inteiro em memória) — histórico:
+  - Original: `(-45,0, -15,0, -35,0, -1,0)` — cortava oeste do MA, sul da BA, litoral leste de João Pessoa, Fernando de Noronha
+  - Ampliado pro Nordeste inteiro: `(-49,5, -19,0, -31,5, -1,5)`
+  - A Bahia nunca tinha sido reprocessada com esse bbox ampliado (só MA/PB/PI/PE foram) — corrigido em 21/07/2026, hydro_proximity=0 na Bahia caiu de 102 pra 12 bairros (os 12 restantes são interior semiárido, sem corpo d'água mapeado nas proximidades — valor correto, não bug)
+
+## IBGE — setores censitários 2022
+
+**Status: ATIVO**
+
 - FTP: `https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/setores/shp/{UF}/`
 - Campos: `NM_MUN`, `NM_BAIRRO`, `NM_DIST`, `NM_SUBDIST`
-- Limitação: municípios pequenos não têm `NM_BAIRRO` — pipeline usa `NM_DIST` como fallback (`name_source='distrito'`). Afeta ~46% dos registros nacionais, incluindo São Paulo, Campinas e Sorocaba especificamente (confirmado também no GeoSampa — nem o portal da própria Prefeitura de SP tem bairro pra consulta programática).
-- Codificação mista UTF-8/Latin-1 entre estados — tratamento no pipeline.
+- Fallback de nome: `NM_BAIRRO` → `NM_SUBDIST` → `NM_DIST`
+- Limitação: municípios pequenos não têm `NM_BAIRRO` — afeta ~46% dos registros nacionais, incluindo São Paulo, Campinas e Sorocaba especificamente (confirmado também no GeoSampa — nem o portal da própria Prefeitura de SP tem bairro pra consulta programática)
+- Codificação mista UTF-8/Latin-1 entre estados — tratada no pipeline
 
-## NASA SRTM (altimetria)
+## NASA SRTM — altimetria
+
+**Status: ATIVO (dado estático, não atualizado)**
+
 - Via OpenTopography API: `https://portal.opentopography.org/API/globaldem`
-- Resolução: ~30m (SRTMGL1)
-- Cota: 50 chamadas/dia no plano gratuito — esgotada durante a expansão nacional, contornada processando em quadrantes/lotes ao longo de vários dias.
-- Usado para `terrain_slope` por bairro (declividade média dentro do polígono).
+- Resolução: ~30m (SRTMGL1) · Cota: 50 chamadas/dia (plano gratuito) — esgotada durante a expansão nacional, contornada processando em quadrantes/lotes ao longo de vários dias
+- Usado pra `terrain_slope` por bairro (declividade média dentro do polígono)
 
 ## Hidrografias locais
 
-| Fonte | Status |
-|---|---|
-| Recife — Faixas Marginais dos Recursos Hídricos (Prefeitura) | ✅ Integrada |
-| Sergipe — SERhidro/SEMAC | ✅ Integrada |
-| Paraíba — AESA (Drenagem Principal + Rios da Paraíba) | ⛔ Identificada, não integrada |
-| Ceará — IPECE/IDE-CE | ⛔ Identificada, não integrada |
+O que foi de fato **integrado** ao cálculo de `hydro_proximity` (combinado via `max()` com a BHO nacional, nunca substituindo), versus só identificado:
 
-- **Recife**: `process_hydro_recife.py` combina com a BHO regional (prioriza dado local, completa com BHO numa vizinhança de ~11km). Integrada.
-- **Sergipe**: `process_hydro_sergipe.py` combina com a BHO via `max()` por bairro, nunca substitui. Integrada — estado inteiro, não só Aracaju.
-- **Paraíba (AESA)**: baixada, mas **nunca gerou UPDATE em `hydro_proximity`** — o cruzamento com a BHO nacional (já com 100% de cobertura em PB) não foi concluído. Fica como melhoria de precisão futura, não como correção de lacuna.
-- **Ceará (IPECE)**: **geoportal inacessível durante toda a tentativa** — nunca chegou a ser baixada. Sem fonte alternativa avaliada com sucesso até hoje.
+| Fonte | Órgão | Status |
+|---|---|---|
+| Recife | Prefeitura do Recife (faixas marginais de recursos hídricos) | ✅ Integrada — `process_hydro_recife.py`, prioriza dado local, completa com BHO numa vizinhança de ~11km |
+| Sergipe (71 municípios, não só Aracaju) | SERhidro/SEMAC | ✅ Integrada — `process_hydro_sergipe.py` |
+| Paraíba | AESA (Drenagem Principal + Rios da Paraíba) | ⛔ **Não integrada** — baixada, mas nunca gerou `UPDATE` em `hydro_proximity` (PB já tinha 100% de cobertura via BHO nacional; o cruzamento com a base local ficou como melhoria de precisão futura, nunca concluído) |
+| Ceará | IPECE/IDE-CE | ⛔ **Não integrada** — geoportal inacessível durante toda a tentativa, nunca chegou a ser baixada |
 
-## Bairros municipais
-- **Aracaju (SE)**: MapAju/SIUGWEB — obtido, geoportal oficial ativo, exportação direta. Geometria oficial de bairro real, não setor censitário.
-- **Teresina (PI) e João Pessoa (PB)**: tentados, bloqueados por WAF/JS nos respectivos portais municipais.
-- **São Luís (MA)**: GISMaps, baixado com limitação de acesso comercial.
+## Bairros municipais (geometria oficial, não setor censitário)
+
+- **Aracaju (SE)**: MapAju/SIUGWEB — obtido, geoportal oficial ativo, exportação direta.
+- **Teresina (PI) e João Pessoa (PB)**: tentados, bloqueados por WAF/JS nos respectivos portais municipais — os bairros reais dessas 2 cidades no banco vêm do Censo 2022 padrão, não de um shapefile municipal dedicado.
+- **São Luís (MA)**: GISMaps, baixado com limitação de acesso comercial — não integrado (município ficou só com 1 polígono de fallback no nível municipal).
+
+## Estações de maré CPTEC cadastradas em `cities.tide_code`
+
+38 estações distintas, atribuídas a 109 municípios (292 municípios costeiros no total — a maioria fica sem estação a menos de 80km e permanece deliberadamente sem `tide_code`). Metodologia de atribuição por proximidade: alta confiança (≤30km) direta; média confiança (30-80km) documentada; baixa confiança (>80km) não atribuída.
+
+| Código | Estação | Estados atendidos (proximidade) |
+|---|---|---|
+| 40140 | Porto de Salvador | BA (Salvador) |
+| 40145 | Porto de Ilhéus | BA (Ilhéus) |
+| 40135 | Porto de Aratu | BA (Candeias) |
+| 40118 | Porto de Madre de Deus | BA (Madre de Deus) |
+| 30645 | Porto de Recife | PE (Recife, Olinda, Jaboatão, Igarassu, Itapissuma, Ilha de Itamaracá, Goiana) |
+| 30685 | Porto de Suape | PE (Cabo de Santo Agostinho, Ipojuca, Barreiros, Sirinhaém, Rio Formoso, Tamandaré, São José da Coroa Grande), AL (Japaratinga, Maragogi) |
+| 30955 | Fernando de Noronha | PE (Fernando de Noronha) |
+| 30461 | Porto de Natal | RN (Natal) |
+| 30407 | Porto de Areia Branca-Termisa | RN (Areia Branca), CE (Icapuí) |
+| 30443 | Porto de Guamaré | RN (Guamaré) |
+| 30445 | Porto de Macau | RN (Macau) |
+| 30340 | Porto de Mucuripe | CE (Fortaleza, Caucaia, Aquiraz, Cascavel, Eusébio) |
+| 30337 | Terminal Portuário de Pecém | CE (São Gonçalo do Amarante, Paracuru, Paraipaba, Itapipoca, Trairi) |
+| 30540 | Porto de Cabedelo | PB (Cabedelo, João Pessoa, Conde, Lucena, Marcação, Mataraca, Baía da Traição, Pitimbu, Rio Tinto, Santa Rita) |
+| 30725 | Porto de Maceió | AL (Maceió, Barra de Santo Antônio, Barra de São Miguel, Coruripe, Jequiá da Praia, Marechal Deodoro, Paripueira, Passo de Camaragibe, Porto Calvo, Porto de Pedras, Roteiro, São Miguel dos Milagres) |
+| 30825 | Capitania dos Portos de Sergipe | SE (Aracaju, Estância, Indiaroba, Itaporanga d'Ajuda) |
+| 30810 | Terminal Marítimo Inácio Barbosa | SE (Barra dos Coqueiros, Brejo Grande, Pacatuba, Pirambu, Santo Amaro das Brotas) |
+| 30120 | São Luís | MA (São Luís, Alcântara, Axixá, Bacabeira, Bacurituba, Bequimão, Cajapió, Cedral, Guimarães, Icatu, Paço do Lumiar, Raposa, Rosário, São José de Ribamar) |
+| 30140 | Porto de Tutóia | MA (Tutóia, Araioses, Barreirinhas, Paulino Neves) |
+| 30225 | Porto de Luís Correia | PI (Luís Correia, Cajueiro da Praia, Ilha Grande, Parnaíba), CE (Barroquinha) |
+| 60132 | Porto de Paranaguá | PR (Paranaguá) |
+| 60139 | Terminal Portuário da Ponta do Félix | PR (Antonina) |
+| 50170 | Porto de Angra dos Reis | RJ (Angra dos Reis) |
+| 50156 | Porto do Forno | RJ (Arraial do Cabo) |
+| 50145 | Porto de Itaguaí | RJ (Itaguaí) |
+| 50116 | Terminal Marítimo de Imbetiba | RJ (Macaé) |
+| 50165 | Terminal da Ilha Guaíba | RJ (Mangaratiba) |
+| 50140 | Porto do Rio de Janeiro | RJ (Rio de Janeiro) |
+| 60370 | Porto do Rio Grande | RS (Rio Grande) |
+| 60245 | Porto de Florianópolis | SC (Florianópolis) |
+| 60250 | Porto de Imbituba | SC (Imbituba) |
+| 60235 | Porto de Itajaí | SC (Itajaí) |
+| 60220 | Porto de São Francisco do Sul | SC (São Francisco do Sul) |
+| 50225 | Porto de Santos | SP (Santos) |
+| 50210 | Porto de São Sebastião | SP (São Sebastião) |
+| 40280 | Terminal da Ponta do Ubu | ES (Anchieta) |
+| 40240 | Terminal de Barra do Riacho | ES (Aracruz) |
+| 40252 | Porto de Vitória | ES (Vitória) |
+
+Nota de correção (21/07/2026): a chave que atribui `tide_code` por nome de município (`TIDE_CODE_OVERRIDES` em `upload_state_expansion.js`) era indexada só por nome, sem UF — causou uma colisão real (Candeias-MG, interior, recebeu por engano o código do Porto de Aratu-BA). Corrigido tanto o dado quanto a chave (agora `"Nome::UF"`).
 
 ## Investigadas e descartadas
-- **BRAMS/CPTEC**: ciclo de publicação de 1x/dia, regressão frente à Open-Meteo/MERGE.
-- **INMET (API horária)**: exige token de acesso, processo burocrático não resolvido nesta fase.
-- **NASA GPM IMERG direto**: requer conta NASA Earthdata — o MERGE já entrega esse mesmo tipo de dado combinado com menos fricção.
-- **Google Earth Engine**: requer conta Google + Earth Engine habilitado.
-- **TideLevelAPI**: domínio morto.
-- **S2ID (Defesa Civil)**: granularidade por município, não por bairro — não serve pra validar o modelo diretamente.
 
-## Metodologia de atribuição de `tide_code` por proximidade
-Municípios costeiros sem estação própria recebem o código da estação mais próxima, desde que a distância seja ≤80km. Um bug no script de atribuição gerou 77 atribuições incorretas numa rodada — revertidas e refeitas com referência às cidades-sede reais das estações. Municípios a mais de 80km de qualquer estação ficam deliberadamente sem `tide_code` — considerado que um dado de baixa confiança seria pior que a ausência de dado.
+- **BRAMS/CPTEC**: ciclo de publicação de 1x/dia, regressão frente à Open-Meteo/MERGE.
+- **INMET (API horária)**: exige token de acesso, processo burocrático não resolvido nesta fase. Já é usado indiretamente (eventos históricos em `historical_events`, e o próprio MERGE incorpora pluviômetros do INMET).
+- **NASA GPM IMERG direto**: substituído pelo MERGE, que já entrega o mesmo tipo de dado combinado com satélite + pluviômetro com menos fricção de acesso (sem conta NASA Earthdata).

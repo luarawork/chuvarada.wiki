@@ -1,76 +1,69 @@
 # Stack Técnico
 
 ## Frontend
-- Next.js 14 + TypeScript
+
+- Next.js 14 (App Router) + TypeScript
 - Tailwind CSS
-- Leaflet.js + OpenStreetMap (CartoDB Dark Matter)
-- **Canvas renderer** (`preferCanvas: true`, 21/07/2026) em vez do SVG padrão do Leaflet — com milhares de bairros num viewport largo, SVG cria um `<path>` por polígono (pesado de estilizar/repintar); Canvas desenha tudo numa única superfície de bitmap.
-- Turf.js (análise geoespacial)
-- Framer Motion (animações)
-- Recharts (gráfico de histórico de score)
-- next-pwa (Progressive Web App, service worker desabilitado em desenvolvimento)
+- Leaflet.js + tiles CartoDB Dark Matter (OpenStreetMap)
+- Canvas renderer (`preferCanvas: true`) em vez do SVG padrão do Leaflet — com milhares de polígonos num viewport largo, SVG cria um `<path>` por feature (caro de repintar); Canvas desenha tudo numa única superfície de bitmap.
+- Turf.js — centroide, simplificação de geometria (Douglas-Peucker)
+- Framer Motion — animações do painel de bairro, `AlertCard`, favoritos
+- Recharts — gráfico de histórico de score no painel
+- next-pwa — Progressive Web App (service worker desabilitado em dev)
 
-## Backend / Dados
-- Supabase (PostgreSQL + Auth + Realtime + Storage)
-- Cron job a cada hora (`app/api/cron/update`), disparado por GitHub Actions
-- Pool `pg` direto para inserts em lote
-- `city_risk_summary` — tabela (não view) mantida pelo próprio cron, alimenta o modo cidade no zoom-out (ver abaixo)
+## Modos de visualização por zoom
 
-## Carregamento por viewport (21/07/2026)
+| Zoom | Modo | O que aparece | Fonte |
+|---|---|---|---|
+| < 7 | Heatmap | Polígonos municipais bem translúcidos (`fillOpacity` 0,20), sem rótulo | `/api/municipalities` |
+| 7 – 10 | Município | Mesmos polígonos, mais opacos (`fillOpacity` 0,40), tooltip com nome/nível no hover | `/api/municipalities` |
+| ≥ 10 | Bairro | Polígonos de bairro reais, abre `DetailPanel` ao clicar | `/api/neighborhoods` |
 
-O Supabase/PostgREST tem um teto rígido de 1.000 linhas por requisição (confirmado: nem um `Range` header explícito pedindo mais consegue passar disso). Com 24.556 bairros, o carregamento único antigo só mostrava ~4% do Brasil — e nenhum bairro de São Paulo entrava nesse recorte por acaso, dando a falsa impressão de "sem dado".
+A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros modos — ver [Database](Database).
 
-- `/api/neighborhoods` filtra por bounding box do viewport atual (`centroid_lat`/`centroid_lng` pré-calculados, com índice dedicado), com o score mais recente já embutido via `LEFT JOIN LATERAL` (não a view `latest_risk_scores` — ver [Database](Database) sobre por quê).
-- Debounce de 300ms no `moveend`/`zoomend` do Leaflet.
-- Supabase Realtime assina só os bairros carregados no viewport (filtro server-side até 500 ids, client-side como fallback acima disso).
-- `mergeNewerScores()` compara `calculated_at` antes de aceitar um score recebido — evita que um fetch de viewport atrasado sobrescreva um score mais novo já recebido via Realtime.
+## Carregamento de dados
 
-## Modo cidade no zoom-out (21/07/2026)
+- Carregamento dinâmico por viewport (bounding box do mapa), não a base inteira de uma vez — o Supabase/PostgREST tem um teto de 1.000 linhas por request, e carregar tudo de uma vez também estourava o payload.
+- `/api/neighborhoods`: bairros visíveis + score mais recente via `LEFT JOIN LATERAL ... LIMIT 1` (mais rápido que a view `latest_risk_scores` num filtro de bbox pequeno).
+- `/api/municipalities`: municípios visíveis + agregado por cidade (`city_risk_summary`).
+- Debounce de 300ms nos eventos `moveend`/`zoomend` do Leaflet.
 
-Abaixo do zoom 10, o mapa mostra 1 `CircleMarker` por cidade (colorido pelo pior nível entre seus bairros) em vez de polígonos — ilegíveis nessa escala e caros de carregar (payload de geometria de um viewport largo chega a ~9MB). `/api/cities-summary` serve isso a partir de `city_risk_summary`, uma tabela real atualizada pelo próprio cron (não uma view calculada por request — medido que isso levaria 1-3s por request, rápido demais de repetir a cada hora mas devagar demais pra manter o mapa interativo).
+## Backend / dados
 
-## Clima
+- Supabase (Postgres gerenciado + Auth + Realtime + RLS)
+- Acesso server-side via pool `pg` direto (não o client REST do Supabase) — mais controle de performance em operações em lote (upload de bairros, cron).
+- Cron horário via GitHub Actions (`.github/workflows/merge-and-scores-update.yml`), 2 jobs sequenciais via `needs` — `update_merge` só passa a vez pro `update_scores` depois de terminar, o que corrige uma race condition real descoberta no incidente de Natal (21/07/2026): rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
+- `system_locks` previne execução concorrente: chave `merge_cache_write` (max 30min) durante `fetch_merge_cptec.py`, chave `cron_running` (max 15min) durante `/api/cron/update`.
 
-Arquitetura em camadas (`lib/weather.ts`), com histórico de mudanças relevante:
+## Precipitação (fontes em ordem de prioridade)
 
-1. **OpenWeatherMap** (18/07) → **Open-Meteo** (19/07): o plano gratuito da OpenWeatherMap não tem endpoint de histórico — `rain_72h` estava sendo calculado a partir de previsão futura, não de chuva observada.
-2. **Open-Meteo** → **WeatherAPI.com** como camada 1 (21/07): tentativa de migração por causa de cota, usando um plano Business contratado.
-3. **WeatherAPI.com → Open-Meteo de volta** como camada 1, no mesmo dia (21/07/2026): a cota real da Open-Meteo (10.000/dia) é maior que o plano gratuito da WeatherAPI (3.333/dia), e o plano Business contratado só é válido até 28/07/2026 — não é uma solução durável. WeatherAPI.com ficou como **camada 2** (reserva de emergência).
-
-Camadas atuais, em ordem:
-1. **Open-Meteo** — `rain_1h`/vento/umidade/pressão, e também `rain_72h`/`rain_peak_3h` via `past_days=3` comparado com o MERGE (usa o maior valor, `getBestRainData()`).
-2. **WeatherAPI.com** — só se a Open-Meteo falhar ou esgotar a cota do dia.
-3. **`weather_cache` existente (<24h)** — se as duas chamadas de rede falharem.
-4. **Neutro** — último recurso, nunca deixa um bairro sem nenhum dado.
-
-- Busca por célula geográfica de ~10km (grade 0,1°, `lib/grid.ts`) — cidades pequenas (até 10 bairros) usam célula única no centro da cidade; só cidades grandes têm sub-grade por bairro.
-- TTL do cache secundário (vento/umidade/pressão/`rain_1h`): 24h se a célula está seca, 3h se o MERGE mostra chuva ativa — `rain_72h`/`rain_peak_3h` sempre vêm do MERGE "de graça", em todo ciclo, chuva ou não.
-- Rate limiting interno: contador diário de chamadas (não mais por hora, desde a expansão nacional), fallback para cache expirado, modo `WEATHER_CACHE_ONLY` para desenvolvimento sem consumir cota.
-
-## Precipitação acumulada/pico — MERGE/CPTEC
-
-- Fonte principal de `rain_72h`/`rain_peak_3h` em todo o país: satélite (GPM/IMERG) + pluviômetros do INMET, combinados pelo CPTEC/INPE numa grade de ~10km.
-- `scripts/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache`.
-- Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — rodar os dois em paralelo causava uma race condition real (incidente de Natal, 21/07/2026): parte dos bairros lia célula já atualizada nessa rodada, parte lia célula ainda não tocada.
+1. **MERGE/CPTEC** — `rain_72h` e `rain_peak_3h` (satélite GPM/IMERG + pluviômetros do INMET, grade ~10km, ~3,5h de latência).
+2. **Open-Meteo** — `rain_1h`, vento, umidade, pressão (camada 1 para essas variáveis).
+3. **WeatherAPI.com** — fallback de emergência, só quando a Open-Meteo esgota a cota do dia.
+4. **Cache existente** — fallback se as duas APIs falharem no mesmo ciclo.
+5. **Valores neutros** — último recurso, sem nenhum cache aproveitável.
 
 ## Maré
 
-- CPTEC/INPE (scraping HTML da tábua oficial da Marinha do Brasil) — **atualmente fora do ar** (ver [APIs](APIs)).
-- `lib/cptec.ts` via `cheerio`.
-- Cache mensal no Supabase.
-- Fallback para nível neutro (0,5) — formalizado como decisão deliberada (não workaround temporário) até uma fonte alternativa real ser viabilizada.
-- `EMPTY_TIDE_RETRY_HOURS=24` evita bater no endpoint morto a cada ciclo de cron por cidade costeira.
-- 110 municípios costeiros com `tide_code` (de 292 costeiros no total).
-- Municípios a >80km de qualquer estação ficam sem `tide_code` (decisão deliberada).
+- CPTEC/INPE — **inativo** desde jul/2026 (a página retorna a tábua de marés genuinamente vazia pra qualquer estação/mês/ano testado).
+- Fallback neutro: `tide_level = 0,5` pra todo bairro costeiro, todo o país.
+- Cache (`tide_cache`) tenta renovar a cada 24h, mas o serviço não devolve dado real desde que foi confirmado fora do ar.
+- Alternativas investigadas: webservice estruturado da Marinha (descontinuado em 2018); PDF anual por estação da Marinha (tecnicamente parseável via `pdfplumber`, mas as páginas de listagem do ano corrente retornam 403/WAF).
 
-## Pré-processamento
-- Python + geopandas + rasterio + shapely (STRtree para índice espacial em escala nacional) + pyogrio
-- Scripts em `/scripts/`
-- Dados brutos em `dados-brutos/` (fora do git para arquivos grandes)
+## Rate limiting
 
-## Automação
-- GitHub Actions: `.github/workflows/merge-and-scores-update.yml`, 1 workflow horário com 2 jobs sequenciais (`update_merge` → `update_scores` via `needs`)
-- `system_locks` no banco protege contra 2 disparos simultâneos do cron (manual + agendado) e contra a race condition entre o script do MERGE e o cron de scores
+- Open-Meteo: limite interno de 9.500 chamadas/dia (cota gratuita real: 10.000/dia).
+- WeatherAPI.com: limite interno de 3.000 chamadas/dia (cota gratuita: ~3.333/dia; plano Business contratado — 333.333/dia — válido só até 28/07/2026, não é solução durável).
+- TTL seletivo do `weather_cache`: 3h se o MERGE mostra chuva ativa na célula, 24h se seca.
+- `DailyRateLimiter` interno conta chamadas por dia e cai pro cache expirado quando o limite é atingido.
+
+## Pré-processamento geoespacial
+
+- Python + geopandas + rasterio + shapely + pyogrio (STRtree pra índice espacial em vez de `unary_union` + loop — a abordagem antiga não terminava em tempo viável pra Sul/Sudeste).
+- Scripts em `scripts/` (download, processamento por estado/cidade, upload em lote).
+- Dados brutos em `dados-brutos/` — os maiores (shapefiles de setores censitários que passam de 100MB, o geopackage nacional da BHO, etc.) ficam fora do git, recriáveis rodando os scripts de novo (ver `.gitignore`).
 
 ## Deploy
-- Plano futuro (Netlify/Vercel cogitados, ainda não decidido)
+
+- Plataforma ainda **não decidida** (Vercel ou Netlify cogitadas).
+- GitHub Actions configurada no código, mas os secrets (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`) ainda **não foram configurados** no repositório — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md).

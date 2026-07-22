@@ -1,71 +1,82 @@
 # Modelo de Risco
 
-## Variáveis e pesos
+## Variáveis e pesos atuais
 
-| Variável | Peso | Normalização | Fonte |
+| Variável | Peso | Fonte | Normalização |
 |---|---:|---|---|
-| `rain_peak_3h` — pico de chuva nas últimas 3h | 25% | 0mm/h→0, 10mm/h→0,5, 30mm/h→1,0 | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) |
-| `rain_1h` — chuva na última hora | 20% | 0mm→0, 25mm→0,5, 50mm→1,0 | Open-Meteo (camada 1) / WeatherAPI.com (camada 2) |
-| `rain_72h` — chuva acumulada em 72h | 20% | 0mm→0, 50mm→0,5, 100mm→1,0 | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) |
-| `terrain_slope` — declividade do terreno | 15% | pré-processado (0=plano/risco maior, 1=íngreme/risco menor) | NASA SRTM |
-| `hydro_proximity` — proximidade a rio/canal | 12% | pré-processado (0=longe, 1=próximo) | ANA/BHO + hidrografia local |
-| `tide_level` — nível de maré | 8% | 0 a 1 (só onde há `tide_code`) | CPTEC/Marinha — **fallback neutro 0,5, fonte fora do ar** |
+| `rain_peak_3h` — pico de chuva nas últimas 3h | 25% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm/h→0, 10mm/h→0,5, 30mm/h→1,0 |
+| `rain_1h` — chuva na última hora | 20% | Open-Meteo (camada 1) / WeatherAPI.com (camada 2) | 0mm→0, 25mm→0,5, 50mm→1,0 |
+| `rain_72h` — chuva acumulada em 72h | 20% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm→0, 50mm→0,5, 100mm→1,0 |
+| `terrain_slope` — declividade do terreno | 15% | NASA SRTM | pré-processado (0=plano/risco maior, 1=íngreme/risco menor) |
+| `hydro_proximity` — proximidade a rio/canal | 12% | ANA/BHO + hidrografia local | pré-processado (0=longe, 1=próximo) |
+| `tide_level` — nível de maré | 8% | CPTEC/Marinha — **fallback neutro 0,5, fonte fora do ar** | 0 a 1 (só onde há `tide_code`) |
+
+A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação linear em dois trechos usando o ponto médio como referência de 0,5, não uma reta única até o máximo. Dá mais sensibilidade na faixa "moderada" da variável.
 
 ## Por que rain_peak_3h em vez de rain_intensity
 
-`rain_intensity` capturava só o valor no instante exato em que o cron rodava.
-Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron.
-`rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco.
-Implementado em 19-20/07/2026.
+`rain_intensity` capturava só o valor no instante exato em que o cron rodava. Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron. `rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco. Implementado em 19-20/07/2026.
 
 ## Limiares
 
-- Normal:  score < 0,30
+- Normal: score < 0,30
 - Atenção: score 0,30 – 0,60
-- Crítico:  score > 0,60
+- Crítico: score > 0,60
 
-Limiares anteriores: 0,40 / 0,70.
-Motivo do ajuste: evento real de chuva em Recife (bairro Nova Descoberta, `rain_72h=56,74mm`) gerou score 0,380 — classificado como "normal" com os limiares antigos. Recalibrado após observação em produção.
+Limiares anteriores: 0,40 / 0,70. Motivo do ajuste: evento real de chuva em Recife (bairro Nova Descoberta, `rain_72h=56,74mm`) gerou score 0,380 — classificado como "normal" com os limiares antigos. Recalibrado após observação em produção.
 
 ## Regras de crítico automático
 
 Independente do score, o bairro entra diretamente em crítico se:
-1. `rain_1h > 50mm` — chuva extrema na última hora
-2. `tide_level > 0,8` **e** `rain_3h > 20mm` **e** bairro costeiro **e** município com `tide_code` **e** dado de maré com menos de 26h de idade
-3. `rain_72h > 100mm` **e** `rain_1h > 0` — solo saturado recebendo qualquer chuva nova
+
+1. `rain_1h > 50mm` — chuva extrema na última hora.
+2. `tide_level > 0,8` **e** `rain_3h > 20mm` **e** bairro costeiro **e** município com `tide_code` **e** dado de maré com menos de 26h de idade.
+3. `rain_72h > 100mm` **e** `rain_1h > 0` — solo saturado recebendo qualquer chuva nova.
 
 ### Guarda de recência da regra 2
 
-A regra de maré alta + chuva costeira só avalia se o dado de maré usado tiver **menos de 26 horas** — margem que cobre um ciclo completo de maré (~6h) mais folga. Achado do relatório de testes pré-deploy: com boa parte das cidades usando `weather_cache`/`tide_cache` frequentemente desatualizado, aplicar essa regra sobre um `tide_level` muito antigo arriscaria disparar (ou deixar de disparar) com base numa maré que já não é a de agora. Sem dado recente, a regra simplesmente não avalia — mais conservador não alertar por essa via específica do que alertar errado.
+A regra de maré alta + chuva costeira só avalia se o dado de maré usado tiver **menos de 26 horas** — margem que cobre um ciclo completo de maré (~6h) mais folga. Achado do relatório de testes pré-deploy: com boa parte das cidades usando `weather_cache`/`tide_cache` frequentemente desatualizado, aplicar essa regra sobre um `tide_level` muito antigo arriscaria disparar (ou deixar de disparar) com base numa maré que já não é a de agora. Sem dado recente, a regra simplesmente não avalia — mais conservador não alertar por essa via específica do que alertar errado. Na prática, com o CPTEC fora do ar, essa regra nunca dispara hoje (nenhuma cidade tem dado de maré real com menos de 26h).
 
 ## Maré condicional
 
-Quando `city.tide_code` é `null`, a variável de maré é excluída e seu peso de 8%
-redistribuído proporcionalmente entre as outras 5 variáveis:
+Quando `city.tide_code` é `null`, a variável de maré é excluída e seu peso de 8% redistribuído proporcionalmente entre as outras 5 variáveis:
 - `rain_peak_3h`: 25% → 27,2%
 - `rain_1h`: 20% → 21,7%
 - `rain_72h`: 20% → 21,7%
 - `terrain_slope`: 15% → 16,3%
 - `hydro_proximity`: 12% → 13,0%
 
-Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback neutro nas 110 cidades **com** `tide_code` — o valor 0,5 entra no cálculo ponderado normalmente (não é a mesma coisa que redistribuição, mas o efeito líquido é próximo: a variável de maré não reflete dado real de nenhuma cidade hoje).
+Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback neutro nas 108 cidades **com** `tide_code` — o valor 0,5 entra no cálculo ponderado normalmente (não é a mesma coisa que redistribuição, mas o efeito líquido é próximo: a variável de maré não reflete dado real de nenhuma cidade hoje).
 
-## Limitações honestas
+## Fonte de precipitação: MERGE vs Open-Meteo
 
-- Sem dados de bueiros ou galerias pluviais — não disponíveis publicamente em nenhuma cidade mapeada.
-- `rain_peak_3h` e `rain_72h` são estimativas de modelo numérico (satélite + pluviômetro combinados via MERGE), não medições físicas por pluviômetro em cada bairro.
-- Eventos convectivos muito localizados podem ser subestimados pela grade de ~10km do MERGE.
-- A validação histórica (`historical_events`) existe mas não tem eventos datados por bairro suficientes para uma validação estatística robusta — os casos reais abaixo são validação qualitativa pontual, não backtesting sistemático.
-- O mesmo conjunto de pesos serve tanto chuva convectiva (padrão do Nordeste) quanto chuva frontal (padrão do Sul) — ainda não há diferenciação regional no modelo.
+`getBestRainData()` decide qual fonte usar pra `rain_72h`/`rain_peak_3h`:
+1. Se o MERGE está indisponível ou desatualizado (>6h), usa Open-Meteo.
+2. Caso contrário, usa o **maior valor** entre MERGE e Open-Meteo — não é "MERGE sempre vence": um evento convectivo muito localizado pode não ser bem capturado pela grade de ~10km do MERGE, e nesse caso o valor pontual da Open-Meteo pode estar mais próximo do real.
 
 ## Validações com eventos reais
 
-**Natal, 18-19/07/2026**: 102mm em 24h — modelo classificou corretamente como crítico.
+**Natal, 18-19/07/2026**: 102-113,6mm em 24h confirmados (Emparn/Tribuna do Norte) — o modelo, usando o MERGE, classificou corretamente como crítico (ex.: Pitimbú, `rain_72h≈127-147mm` via MERGE contra ~30mm que a Open-Meteo sozinha reportava no mesmo período — a diferença que justifica manter o MERGE como fonte prioritária de chuva acumulada/pico).
 
-**Natal, 21/07/2026 — validação oficial do modelo**: 17 pontos de alagamento noticiados na cidade (fonte: STTU) — **13 de 13 bairros correspondentes** já estavam em crítico no modelo, com `rain_72h` entre 127-147mm via MERGE (contra ~30mm que o Open-Meteo sozinho reportava no mesmo período — a diferença que justifica manter o MERGE como fonte prioritária de chuva acumulada/pico, ver [APIs](APIs)). Esse mesmo incidente expôs uma race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida no mesmo dia. Esta é a validação mais forte que o modelo teve até hoje — substitui o item "validar modelo com evento real" que seguia pendente desde o diagnóstico de 19/07 (ver [Diagnóstico de Cobertura](Diagnostico-Cobertura)).
+**Natal, 21/07/2026 — validação oficial do modelo**: 17 pontos de alagamento noticiados na cidade (fonte: STTU) — **13 de 13 bairros correspondentes** já estavam em crítico no modelo, com `rain_72h` na faixa de 127-147mm via MERGE. Esse mesmo incidente expôs a race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida no mesmo dia. Esta é a validação mais forte que o modelo teve até hoje.
 
-**Rio Grande do Sul, frente fria (expansão Sul/Sudeste)**: ~95% dos bairros do estado em atenção/crítico simultaneamente — padrão consistente com chuva frontal cobrindo o estado inteiro, diferente do padrão localizado/convectivo do Nordeste. Validação qualitativa de que o modelo responde de forma coerente a um regime de chuva bem diferente do que foi originalmente calibrado.
+**Rio Grande do Sul, frente fria (expansão Sul/Sudeste)**: ~95% dos bairros do estado em atenção/crítico simultaneamente — padrão consistente com chuva frontal cobrindo o estado inteiro, diferente do padrão localizado/convectivo típico do Nordeste. Validação qualitativa de que o modelo responde de forma coerente a um regime de chuva bem diferente do que foi originalmente calibrado.
 
-Teste sintético (19/07/2026):
-- `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0.3, hydro_proximity=0.8, tide_level=0.6`
-- Score calculado: 0,743 → crítico ✅
+Teste sintético (19/07/2026): `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0,3, hydro_proximity=0,8, tide_level=0,6` → score 0,743 → crítico ✅
+
+## Limitações honestas
+
+### Estruturais
+- Sem dados de bueiros ou galerias pluviais — não disponíveis publicamente em nenhuma cidade mapeada.
+- Maré sempre em 0,5 enquanto o CPTEC estiver inativo — a regra 2 de crítico automático nunca dispara.
+- `rain_peak_3h`/`rain_72h` são estimativas de modelo numérico (satélite + pluviômetro combinados via MERGE), não medição física por pluviômetro em cada bairro.
+- Eventos convectivos muito localizados podem ser subestimados pela grade de ~10km do MERGE — no caso de Natal o MERGE capturou bem, mas isso não garante captura de todo evento sub-grade.
+- A validação histórica (`historical_events`) existe (55 eventos importados) mas não tem granularidade por bairro suficiente pra uma validação estatística sistemática — os casos acima são validação qualitativa pontual, não backtesting em escala.
+- O mesmo conjunto de pesos serve tanto pra chuva convectiva (padrão do Nordeste) quanto pra chuva frontal (padrão do Sul) — ainda não há diferenciação regional no modelo.
+
+### Por tipo de evento
+- Cheias sazonais de rio (Pantanal, Amazônia): o modelo não foi projetado pra esse padrão — a cheia chega meses depois da chuva que a causou, não é capturável pela arquitetura atual.
+- Alagamento por falha de infraestrutura (bueiro entupido, etc.): não capturável sem dado de infraestrutura, que não existe publicamente.
+
+### Por cidade
+- São Paulo, Campinas e Sorocaba: usam distrito em vez de bairro — o risco é calculado pro distrito inteiro, que pode cobrir área bem maior que um bairro típico.
