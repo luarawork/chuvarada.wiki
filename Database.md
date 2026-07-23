@@ -4,17 +4,17 @@ Supabase (Postgres gerenciado). Todas as tabelas com escrita em lote (upload de 
 
 ## Tabelas
 
-### cities — 4.653 municípios (16 estados)
+### cities — 5.570 municípios (27 estados, Brasil inteiro)
 `id`, `name`, `state`, `lat`, `lng`, `tide_code`, `data_level` (full/partial/minimal), `active`, `created_at`
 
-Critério de `data_level` (revisado em 21/07/2026):
+Critério de `data_level` (revisado em 21/07/2026, sem mudança na expansão pra Centro-Oeste/Norte):
 - **full** (3): Salvador, Recife, Natal — bairro real + hidrografia municipal própria combinada com a BHO nacional.
-- **partial** (162): hidrografia local/regional real e integrada (não só identificada) — hoje só Aracaju (MapAju) e os 71 municípios de Sergipe (SERhidro), mais os municípios costeiros que já vinham marcados assim das expansões anteriores.
-- **minimal** (4.488): só clima + SRTM + BHO nacional, sem refinamento local.
+- **partial** (167): hidrografia local/regional real e integrada (não só identificada) — Aracaju (MapAju) e os 71 municípios de Sergipe (SERhidro), os municípios costeiros marcados nas expansões anteriores, e 5 municípios costeiros do Norte (Macapá/Calçoene-AP, Afuá/Bragança/Soure-PA) que casaram bairro real + litoral no critério automático.
+- **minimal** (5.400): só clima + SRTM + BHO nacional, sem refinamento local. Inclui todo o Centro-Oeste/Norte, onde além disso o modelo tem a limitação estrutural de não capturar cheias sazonais de rio (ver [Cobertura](Cobertura)).
 
 **Nota sobre granularidade natural do Censo**: 384 municípios têm `name_source='bairro'` por granularidade natural do Censo 2022, sem nenhum processamento adicional de hidrografia local ou maré. Foram mantidos em `data_level='minimal'` porque a granularidade de bairro por si só não justifica upgrade — o critério é qualidade dos dados de risco (hidrografia, maré), não nomenclatura. Ver [Cobertura](Cobertura) para os detalhes de cada caso realmente integrado.
 
-### neighborhoods — 24.556 bairros/distritos/subdistritos
+### neighborhoods — 28.483 bairros/distritos/subdistritos
 `id`, `city_id`, `name`, `name_source` (bairro/subdistrito/distrito), `geometry` (GeoJSON original), `geometry_simplified` (Douglas-Peucker ~100m, migração 021), `terrain_slope`, `hydro_proximity`, `is_coastal`, `centroid_lat`/`centroid_lng` (migração 019, indexado), `created_at`
 
 - `geometry_simplified` é o que os endpoints de viewport servem por padrão — corta boa parte do payload sem distorcer visivelmente o bairro; `geometry` original fica preservada intacta.
@@ -46,9 +46,11 @@ Critério de `data_level` (revisado em 21/07/2026):
 **Tabela real**, não view — mantida pelo próprio cron logo depois de calcular o score de cada bairro de uma cidade (já com o resultado em memória). Medido com `EXPLAIN ANALYZE` que agregar isso ao vivo por request levava 1 a 3 segundos mesmo com índice — inviável pra manter o mapa interativo.
 
 ### municipalities — polígonos municipais pros modos heatmap/município (migração 023)
-`id`, `city_id`, `name`, `state`, `geometry` (original), `geometry_simplified`, `centroid_lat`, `centroid_lng`, `created_at`
+`id`, `city_id`, `name`, `state`, `geometry_simplified`, `centroid_lat`, `centroid_lng`, `created_at`
 
-`geometry_simplified` com tolerância 0,02° — escolhida depois de medir que a tolerância original (0,005°) levava ~7,4s/7,7MB pra carregar o Brasil inteiro no modo heatmap; 0,02° cobre os 4.650 municípios em ~1,3s/3,2MB.
+`geometry_simplified` com tolerância 0,02° — escolhida depois de medir que a tolerância original (0,005°) levava ~7,4s/7,7MB pra carregar o Brasil inteiro no modo heatmap; 0,02° cobre os 5.567 municípios com polígono casado em ~1,3s/3,2MB.
+
+A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/2026) — nunca era lida em lugar nenhum do app (só `geometry_simplified`, ver `app/api/municipalities/route.ts`), e pra malha nacional inteira ela sozinha gerava um GeoJSON de 604MB que estourava o limite de string do Node no upload. Peso morto real, não só contorno de limite.
 
 ### user_favorites — bairros salvos por usuário
 `id`, `user_id` (`auth.users`), `neighborhood_id`
@@ -89,7 +91,7 @@ Critério de `data_level` (revisado em 21/07/2026):
 - 2 semanas: agregado por hora.
 - Além disso: agregado por dia (via `pg_cron`).
 
-## Migrações (001 a 023)
+## Migrações (001 a 024)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -116,3 +118,4 @@ Critério de `data_level` (revisado em 21/07/2026):
 | 021 | `021_neighborhoods_geometry_simplified.sql` | Coluna `geometry_simplified` em `neighborhoods` |
 | 022 | `022_city_risk_summary.sql` | Tabela `city_risk_summary` + índices `neighborhoods_city_id`/`cities_lat_lng` |
 | 023 | `023_municipalities.sql` | Tabela `municipalities` (polígonos pros modos heatmap/município) |
+| 024 | `024_drop_municipalities_geometry.sql` | Remove a coluna `geometry` (resolução plena) de `municipalities` — nunca lida pelo app, e inviabilizava o upload nacional (GeoJSON de 604MB) |

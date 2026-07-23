@@ -56,11 +56,11 @@ Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_pe
 **Status: INATIVO** (serviço degradado do lado do órgão, confirmado múltiplas vezes)
 
 - URL: `http://ondas.cptec.inpe.br/~rondas/mares/index.php?cod={codigo}&mes={MM}&ano={AA}` — só responde em HTTP puro, upgrade forçado pra HTTPS falha (`SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL`)
-- **Status confirmado por inspeção direta do HTML**: não é mudança de layout quebrando o parser — a página retorna uma tabela genuinamente vazia (`<div class="tabua">` sem linhas) pra qualquer estação/mês/ano testado, incluindo meses passados. O catálogo de estações (dropdown "Selecione outro local") continua respondendo normalmente — 44 estações no Brasil inteiro, das quais 38 caem dentro dos 16 estados cobertos e já estão mapeadas em `cities.tide_code` (ver abaixo); as demais (Pará, Amapá, Amazonas, Ilha da Trindade) ficam fora da cobertura atual do app.
+- **Status confirmado por inspeção direta do HTML**: não é mudança de layout quebrando o parser — a página retorna uma tabela genuinamente vazia (`<div class="tabua">` sem linhas) pra qualquer estação/mês/ano testado, incluindo meses passados. O catálogo de estações (dropdown "Selecione outro local") continua respondendo normalmente — 44 estações no Brasil inteiro, todas já mapeadas em `cities.tide_code` (ver abaixo) desde a expansão pra Centro-Oeste/Norte (22/07/2026), que adicionou os 6 códigos de PA/AP restantes (Ilha da Trindade não tem município habitado associado, fica fora por natureza).
 - Investigado como alternativa: o webservice estruturado da Marinha foi descontinuado em 2018. A fonte real hoje é um PDF anual por estação (`marinha.mil.br/chm/.../tabua_{ano}_0.pdf`), tecnicamente parseável via `pdfplumber` (testado com um exemplo de anos anteriores) — mas as páginas de listagem necessárias pra descobrir a URL de cada estação no ano corrente retornam 403 (WAF).
 - **Decisão**: formalizar o fallback neutro (0,5) em vez de investir agora na integração com o PDF.
 - Cache: mensal no Supabase (1 entrada por cidade por mês, quando havia dado).
-- 292 municípios costeiros no total; 108 deles têm `tide_code` cadastrado (~37%).
+- 312 municípios costeiros no total; 115 deles têm `tide_code` cadastrado (~37%).
 - Municípios a mais de 80km de qualquer estação ficam sem `tide_code` — decisão deliberada, distinta da falta de dado por fonte fora do ar.
 
 Impacto no modelo: a variável de maré (peso 8%) fica sempre em 0,5. A regra automática 2 (maré alta + chuva costeira) nunca dispara enquanto o CPTEC estiver inativo.
@@ -113,7 +113,7 @@ O que foi de fato **integrado** ao cálculo de `hydro_proximity` (combinado via 
 
 ## Estações de maré CPTEC cadastradas em `cities.tide_code`
 
-38 estações distintas, atribuídas a 109 municípios (292 municípios costeiros no total — a maioria fica sem estação a menos de 80km e permanece deliberadamente sem `tide_code`). Metodologia de atribuição por proximidade: alta confiança (≤30km) direta; média confiança (30-80km) documentada; baixa confiança (>80km) não atribuída.
+44 estações distintas, atribuídas a 115 municípios (312 municípios costeiros no total — a maioria fica sem estação a menos de 80km e permanece deliberadamente sem `tide_code`). Metodologia de atribuição por proximidade: alta confiança (≤30km) direta; média confiança (30-80km) documentada; baixa confiança (>80km) não atribuída.
 
 | Código | Estação | Estados atendidos (proximidade) |
 |---|---|---|
@@ -155,8 +155,16 @@ O que foi de fato **integrado** ao cálculo de `hydro_proximity` (combinado via 
 | 40280 | Terminal da Ponta do Ubu | ES (Anchieta) |
 | 40240 | Terminal de Barra do Riacho | ES (Aracruz) |
 | 40252 | Porto de Vitória | ES (Vitória) |
+| 10520 | Porto de Belém | PA (Belém) |
+| 10566 | Porto de Vila do Conde | PA (Barcarena — distrito industrial de Barcarena) |
+| 10572 | Trapiche de Breves | PA (Breves, Marajó) |
+| 20520 | Fundeadouro de Salinópolis | PA (Salinópolis) |
+| 20535 | Ilha dos Guarás | PA (Curuçá — pesquisado: a ilha pertence a Curuçá, não é município próprio) |
+| 10615 | Porto de Santana-Icomi | AP (Santana) |
 
 Nota de correção (21/07/2026): a chave que atribui `tide_code` por nome de município (`TIDE_CODE_OVERRIDES` em `upload_state_expansion.js`) era indexada só por nome, sem UF — causou uma colisão real (Candeias-MG, interior, recebeu por engano o código do Porto de Aratu-BA). Corrigido tanto o dado quanto a chave (agora `"Nome::UF"`).
+
+Nota sobre Porto de Santana-Icomi (22/07/2026): o próprio catálogo do CPTEC rotula essa estação como "-AM" (Amazonas), mas geograficamente é Amapá — pesquisado e confirmado: ICOMI (Indústria e Comércio de Minérios) operou a mina de manganês de Serra do Navio/AP e escoava pelo Porto de Santana, no município de Santana-AP. Duas estações do catálogo ficaram sem atribuição por ambiguidade: Ilha do Mosqueiro (10525, é distrito da própria Belém, já coberto por 10520) e "Barra Norte do Rio Amazonas-Ponta do Céu" (10653, baliza de navegação em alto-mar na foz do Amazonas, candidatos ambíguos demais entre Oiapoque/Chaves/Afuá pra atribuir com confiança).
 
 ## Investigadas e descartadas
 
