@@ -32,8 +32,11 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 - Supabase (Postgres gerenciado + Auth + Realtime + RLS)
 - Acesso server-side via pool `pg` direto (não o client REST do Supabase) — mais controle de performance em operações em lote (upload de bairros, cron).
-- Cron horário via GitHub Actions (`.github/workflows/merge-and-scores-update.yml`), 2 jobs sequenciais via `needs` — `update_merge` só passa a vez pro `update_scores` depois de terminar, o que corrige uma race condition real descoberta no incidente de Natal (21/07/2026): rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
-- `system_locks` previne execução concorrente: chave `merge_cache_write` (max 30min) durante `fetch_merge_cptec.py`, chave `cron_running` (max 15min) durante `/api/cron/update`.
+- 3 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `scripts/SETUP_ACTIONS.md` pra configuração):
+  - `merge-and-scores-update.yml` (a cada hora) — 2 jobs sequenciais via `needs`: `update_merge` roda o MERGE/CPTEC, `update_scores` só começa depois que ele termina. A ordem por `needs` (não por horário) corrige uma race condition real descoberta em produção: rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
+  - `weather-update.yml` (a cada 30min) — mantém `weather_cache` atualizado aos poucos, desacoplado do cron de scores de propósito (rodar os dois juntos fazia a base inteira precisar de clima fresco de uma vez sempre que o cache expirava nacionalmente, disparando rate-limit em cascata no Open-Meteo).
+  - `archive-history.yml` (diário) — move `risk_scores` com mais de 48h pro Backblaze B2.
+- `system_locks` previne execução concorrente: chave `merge_cache_write` (max 30min) durante `fetch_merge_cptec.py`, chave `cron_running` (max 15min) durante o cron de scores.
 
 ## Precipitação (fontes em ordem de prioridade)
 
@@ -45,7 +48,7 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 ## Maré
 
-- CPTEC/INPE — **inativo** desde jul/2026 (a página retorna a tábua de marés genuinamente vazia pra qualquer estação/mês/ano testado).
+- CPTEC/INPE — **inativo** (a página retorna a tábua de marés genuinamente vazia pra qualquer estação/mês/ano testado).
 - Fallback neutro: `tide_level = 0,5` pra todo bairro costeiro, todo o país.
 - Cache (`tide_cache`) tenta renovar a cada 24h, mas o serviço não devolve dado real desde que foi confirmado fora do ar.
 - Alternativas investigadas: webservice estruturado da Marinha (descontinuado em 2018); PDF anual por estação da Marinha (tecnicamente parseável via `pdfplumber`, mas as páginas de listagem do ano corrente retornam 403/WAF).
@@ -53,7 +56,7 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 ## Rate limiting
 
 - Open-Meteo: limite interno de 9.500 chamadas/dia (cota gratuita real: 10.000/dia).
-- WeatherAPI.com: limite interno de 3.000 chamadas/dia (cota gratuita: ~3.333/dia; plano Business contratado — 333.333/dia — válido só até 28/07/2026, não é solução durável).
+- WeatherAPI.com: limite interno de 3.000 chamadas/dia (cota gratuita: ~3.333/dia; um plano Business com cota bem maior foi contratado por um período — ver [Roadmap](Roadmap) sobre a renovação/decisão de manter ou não, não é solução durável por si só).
 - TTL seletivo do `weather_cache`: 3h se o MERGE mostra chuva ativa na célula, 24h se seca.
 - `DailyRateLimiter` interno conta chamadas por dia e cai pro cache expirado quando o limite é atingido.
 
@@ -65,5 +68,6 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 ## Deploy
 
-- Plataforma ainda **não decidida** (Vercel ou Netlify cogitadas).
-- GitHub Actions configurada no código, mas os secrets (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`) ainda **não foram configurados** no repositório — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md).
+- **Cron: decidido.** GitHub Actions é a única fonte de agendamento (ver acima) — os cron nativos de Vercel e Netlify que existiam no código foram removidos de propósito pra eliminar o risco de disparo duplicado (ver [Architecture](Architecture) e `docs/diagnostico_agendadores_cron.md`).
+- **Hospedagem: em aberto.** O app em si (Next.js) não tem nenhuma configuração específica de plataforma no repositório hoje — funciona em qualquer host que suporte Next.js (Vercel, Netlify, servidor próprio). GitHub Actions não depende de qual plataforma hospeda o app: só precisa de `APP_URL` apontando pra URL pública, seja ela qual for.
+- Antes do deploy, configurar os secrets da GitHub Action (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, mais os 4 do Backblaze B2 pro workflow de arquivamento) — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md). Sem eles, os workflows existem no código mas nunca disparam de fato.

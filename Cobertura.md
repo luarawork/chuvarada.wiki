@@ -1,6 +1,6 @@
 # Cobertura Geográfica
 
-Estado atual da cobertura geográfica e de dados do Chuvarada (23/07/2026) — cobertura nacional completa (27 estados).
+Estado atual da cobertura geográfica e de dados do Chuvarada — cobertura nacional completa (27 estados).
 
 ## Estado atual
 
@@ -13,7 +13,7 @@ Estado atual da cobertura geográfica e de dados do Chuvarada (23/07/2026) — c
 | Norte | AM, PA, RR, AP, AC, RO, TO | 450 | 2.114 |
 | **Total** | **27 estados (Brasil inteiro)** | **5.570** | **28.483** |
 
-**4.653 de 5.570 municípios (83,5%) têm score de risco calculado** — os 917 municípios de Centro-Oeste e Norte foram cadastrados nesta expansão (22-23/07/2026) mas ainda aguardam o 1º ciclo completo do cron bem-sucedido. Ver nota sobre rate-limit do Open-Meteo abaixo.
+**5.570 de 5.570 municípios (100%) têm score de risco calculado**, incluindo os 917 municípios de Centro-Oeste e Norte cadastrados na expansão nacional. Ver nota sobre rate-limit do Open-Meteo abaixo sobre o desafio específico de completar o 1º ciclo do cron pra essa expansão.
 
 ### Detalhamento por estado (Centro-Oeste + Norte)
 
@@ -67,13 +67,13 @@ Estado atual da cobertura geográfica e de dados do Chuvarada (23/07/2026) — c
 | PR | 1 | Paranaguá |
 | RN | 1 | Parnamirim |
 
-O critério foi revisado em 21/07/2026: o critério antigo de `partial` exigia cidade costeira **e** shapefile de bairro real ao mesmo tempo, deixando de fora todo o estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro integrada via `max()` com a BHO, não só a capital). Teresina (PI) também tinha sido promovida numa primeira passada por ter 100% dos bairros com nome real — **revertido**: essa tentativa de shapefile municipal específico foi bloqueada por WAF/JS (ver [APIs](APIs)), então o nome real de Teresina vem do Censo 2022 puro, mesma categoria dos 384 municípios abaixo, não de processamento local dedicado.
+O critério foi revisado: o critério antigo de `partial` exigia cidade costeira **e** shapefile de bairro real ao mesmo tempo, deixando de fora todo o estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro integrada via `max()` com a BHO, não só a capital). Teresina (PI) também tinha sido promovida numa primeira passada por ter 100% dos bairros com nome real — **revertido**: essa tentativa de shapefile municipal específico foi bloqueada por WAF/JS (ver [APIs](APIs)), então o nome real de Teresina vem do Censo 2022 puro, mesma categoria dos 384 municípios abaixo, não de processamento local dedicado.
 
 **Nota importante sobre granularidade natural do Censo**: uma varredura por "≥80% dos bairros com nome real" (sem olhar hidrografia) encontra **384 municípios** hoje classificados como `minimal`, espalhados por quase todo o país. Isso NÃO significa processamento local dedicado — reflete que o Censo 2022 do IBGE já vem com nome de bairro real na maioria dos municípios brasileiros (a exceção documentada é justamente São Paulo/Campinas/Sorocaba, que só têm distrito). Esses 384 foram mantidos em `minimal` porque a granularidade de bairro por si só não justifica upgrade — o critério é qualidade dos dados de risco (hidrografia local, maré), não nomenclatura. Ver [Database](Database).
 
 ## Por que São Paulo, Campinas e Sorocaba têm distrito em vez de bairro
 
-Investigado especificamente (diagnóstico de 20/07/2026) porque a diferença de granularidade entre Nordeste e Sul/Sudeste levantou a suspeita de um bug de pipeline. Não é: o Censo 2022 do IBGE simplesmente não preenche `NM_BAIRRO` pra esses 3 municípios — confirmado inspecionando o shapefile bruto do IBGE diretamente (a granularidade grossa já vem da fonte). Verificado também o GeoSampa (portal de dados abertos da própria Prefeitura de São Paulo): também só disponibiliza distrito pra consulta programática, não bairro. Decisão: manter o distrito como aproximação (`name_source='distrito'`, sinalizado na UI) em vez de misturar com uma fonte alternativa de critério/granularidade diferente (ex: OpenStreetMap).
+Investigado especificamente porque a diferença de granularidade entre Nordeste e Sul/Sudeste levantou a suspeita de um bug de pipeline. Não é: o Censo 2022 do IBGE simplesmente não preenche `NM_BAIRRO` pra esses 3 municípios — confirmado inspecionando o shapefile bruto do IBGE diretamente (a granularidade grossa já vem da fonte). Verificado também o GeoSampa (portal de dados abertos da própria Prefeitura de São Paulo): também só disponibiliza distrito pra consulta programática, não bairro. Decisão: manter o distrito como aproximação (`name_source='distrito'`, sinalizado na UI) em vez de misturar com uma fonte alternativa de critério/granularidade diferente (ex: OpenStreetMap).
 
 De forma mais ampla, **~38% dos 28.483 registros nacionais são distrito ou subdistrito** (10.940 de 28.483), não bairro nomeado — o Censo 2022 só nomeia bairro pra municípios grandes o suficiente; é uma limitação estrutural da fonte em todo o país, mais visível no interior mas presente também nessas 3 cidades grandes específicas. A proporção caiu com a expansão pra Centro-Oeste/Norte porque vários dos estados novos (MT, AM, RO, RR) têm maioria de bairro real.
 
@@ -87,11 +87,12 @@ Independente de ter ou não `tide_code`, a variável de maré está atualmente e
 
 Ao tentar rodar o cron manualmente com o volume nacional completo (5.570 cidades) depois de o `weather_cache` ter expirado por completo (>24h sem o cron rodar), o Open-Meteo passou a devolver HTTP 429 pra praticamente toda célula de clima, forçando fallback em cascata pro WeatherAPI.com e tornando o ciclo extremamente lento (~900 scores em 40min, contra dezenas de milhares no mesmo intervalo em ciclos anteriores). Em operação contínua (cron horário real) a demanda deveria ficar distribuída ao longo do tempo — o pico observado é específico de um cache totalmente frio simultâneo em todo o país. Vale monitorar `cron_run_stats` nos primeiros dias de operação real. Ver `scripts/diagnostico_expansao_nacional.md` no repositório principal.
 
-## O que falta cobrir e quando
+## O que falta cobrir
 
-- **1º ciclo de `risk_scores` para Centro-Oeste e Norte**: os 917 municípios já estão cadastrados e prontos, só falta o cron completar um ciclo sem esbarrar no rate-limit acima.
 - **Shapefile de bairro real para São Paulo, Campinas e Sorocaba**: sem fonte pública disponível hoje; reavaliar se uma fonte oficial surgir.
 - **Hidrografia local do Ceará (IPECE)**: geoportal inacessível durante toda a tentativa — nunca chegou a ser baixada.
 - **Hidrografia local da Paraíba (AESA)**: baixada, mas o cruzamento com a BHO nacional (que já cobre 100% de PB) nunca foi concluído — fica como melhoria de precisão futura, não como correção de lacuna.
+
+Ver [Roadmap](Roadmap) pra lista completa e priorizada do que falta no projeto como um todo, não só cobertura geográfica.
 
 Ver [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md) para o histórico completo de decisões e dificuldades por trás de cada um desses números.

@@ -1,5 +1,29 @@
 # Fontes de Dados e Integrações
 
+Esta página cobre duas coisas distintas: os **endpoints da própria aplicação** (o que `app/api/` expõe) e as **integrações externas** que o Chuvarada consome (MERGE/CPTEC, Open-Meteo, etc.).
+
+## Endpoints da aplicação
+
+Todos em `app/api/`. Nenhum usa `SUPABASE_SERVICE_ROLE_KEY` (não configurada) — escrita/leitura privilegiada passa por pool `pg` direto (bypassa RLS), leitura pública comum usa `supabase-js` normalmente.
+
+| Método + rota | Params | Autenticação | O que faz |
+|---|---|---|---|
+| `GET /api/neighborhoods` | `north/south/east/west` (bbox) ou `id` | Nenhuma (leitura pública) | Bairros visíveis no viewport + score mais recente de cada um (`LEFT JOIN LATERAL`) |
+| `GET /api/municipalities` | `north/south/east/west` (bbox) | Nenhuma (leitura pública) | Polígonos municipais simplificados + agregado (`city_risk_summary`) pros modos heatmap/município |
+| `GET /api/score` | `neighborhoodId` | Nenhuma (leitura pública) | Score atual + dados do bairro (usado ao abrir o painel de detalhe) |
+| `GET /api/forecast` | `lat`, `lng` | Nenhuma (leitura pública) | Previsão do tempo (atual + ~12h) pro painel de detalhe — sem cache/tabela, direto na API de clima |
+| `GET /api/weather` | `cityId`, `lat`, `lng` | Nenhuma (leitura pública) | Clima da célula geográfica mais próxima (cache) |
+| `GET /api/tide` | `cityId`, `tideCode` | Nenhuma (leitura pública) | Nível de maré atual (fallback neutro enquanto o CPTEC estiver inativo — ver abaixo) |
+| `GET /api/history` | `state`, `date`, `neighborhood_id` | Nenhuma (leitura pública) | Histórico de score — Supabase pras últimas 48h, Backblaze B2 pra além disso |
+| `GET /api/reports` | bbox | Nenhuma (leitura pública, só relatos `status='active'`) | Lista relatos da comunidade no viewport |
+| `POST /api/reports` | body (lat/lng/severity/description) | Opcional (`Authorization: Bearer <token>` do Supabase Auth, ou anônimo com rate limit por IP) | Cria um relato de alagamento |
+| `POST /api/reports/[id]/react` | body (`confirm`/`deny`) | Opcional (mesma regra acima) | Confirma ou nega um relato existente |
+| `POST /api/suggestions` | body (type/description/contact_email) | Opcional (mesma regra acima) | Envia sugestão (bug/funcionalidade/dado/cobertura) |
+| `GET /api/cron/scores` | — | `Authorization: Bearer <CRON_SECRET>` | Cron A — recalcula `risk_scores` a partir do cache já existente, sem chamar API de clima |
+| `GET /api/cron/weather` | — | `Authorization: Bearer <CRON_SECRET>` | Cron B — atualiza `weather_cache` aos poucos, em lotes |
+| `GET /api/cron/update` | — | `Authorization: Bearer <CRON_SECRET>` | Cron único original — **depreciado**, mantido só como fallback manual (ver [Architecture](Architecture)) |
+| `GET /api/health` | — | `Authorization: Bearer <CRON_SECRET>` pra detalhe completo; sem header devolve só status básico | Consumo de cota das APIs de clima e distribuição por camada de fallback do ciclo mais recente |
+
 ## Status resumido
 
 | Fonte | Status |
@@ -22,12 +46,12 @@ Funde estimativas do satélite GPM/IMERG-Late com a rede de pluviômetros do INM
 - Resolução: ~0,1° (~10km) · Latência: ~3,5h (produto Late Run)
 - Cobertura: Brasil inteiro · Autenticação: nenhuma (diretório HTTPS público)
 - `scripts/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache`
-- Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — corrige a race condition do incidente de Natal (21/07/2026): rodar os dois em paralelo fazia parte dos bairros lerem célula já atualizada, parte lerem célula ainda não tocada nessa rodada.
+- Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — corrige a race condition do incidente de Natal: rodar os dois em paralelo fazia parte dos bairros lerem célula já atualizada, parte lerem célula ainda não tocada nessa rodada.
 - Dificuldade encontrada: um quadrante do Maranhão baixou truncado uma vez (HTTP 200 mas arquivo cortado) — corrigido com validação completa do raster antes de mesclar.
 
 Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_peak_3h` (máximo horário dos últimos 3 arquivos HOURLY_NOW).
 
-**Validação com evento real** — Natal, 18-19/07/2026: MERGE registrou 127-147mm/72h contra ~30mm do Open-Meteo no mesmo período; o MERGE estava correto (17 pontos de alagamento confirmados pela STTU). Ver [Score Model](Score-Model) pra validação completa.
+**Validação com evento real** — Natal: MERGE registrou 127-147mm/72h contra ~30mm do Open-Meteo no mesmo período; o MERGE estava correto (17 pontos de alagamento confirmados pela STTU). Ver [Score Model](Score-Model) pra validação completa.
 
 ## Open-Meteo — variáveis secundárias
 
@@ -39,7 +63,7 @@ Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_pe
 - Cache: TTL 24h se a célula está seca, 3h se o MERGE mostra chuva ativa
 - Modo de desenvolvimento: `WEATHER_CACHE_ONLY=true`
 
-**Histórico de posição na arquitetura**: substituiu a OpenWeatherMap (o plano gratuito da OpenWeatherMap não tinha endpoint de histórico — `rain_72h` vinha de previsão futura, não de chuva observada). Foi rebaixada pra camada 2 numa tentativa de migrar pra WeatherAPI.com, e voltou a ser camada 1 no mesmo dia — a cota real (10.000/dia) é maior que o plano gratuito da WeatherAPI (3.333/dia), e o plano Business contratado da WeatherAPI só vale até 28/07/2026.
+**Histórico de posição na arquitetura**: substituiu a OpenWeatherMap (o plano gratuito da OpenWeatherMap não tinha endpoint de histórico — `rain_72h` vinha de previsão futura, não de chuva observada). Foi rebaixada pra camada 2 numa tentativa de migrar pra WeatherAPI.com, e voltou a ser camada 1 no mesmo dia — a cota real (10.000/dia) é maior que o plano gratuito da WeatherAPI (3.333/dia), e um plano Business com cota maior foi contratado por um período (ver Roadmap sobre renovação).
 
 ## WeatherAPI.com — fallback de emergência
 
@@ -47,7 +71,7 @@ Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_pe
 
 - Endpoint: `https://api.weatherapi.com/v1/forecast.json` (não `current.json` — só o `forecast.json` devolve a série horária necessária)
 - Precisa de `WEATHERAPI_KEY` configurada · Limite gratuito: ~3.333/dia (100K/mês) · Limite interno: 3.000/dia
-- Plano Business contratado: 333.333/dia, válido só até 28/07/2026 (não é solução durável — por isso não virou fonte primária)
+- Plano Business contratado (333.333/dia por um período, ver [Roadmap](Roadmap) sobre renovação) não é solução durável por si só — por isso não virou fonte primária
 - Usada só quando a Open-Meteo falha ou esgota a cota do dia
 - Quando ativa, `rain_72h`/`rain_peak_3h` continuam vindo do MERGE (ou do cache) — a WeatherAPI não tem janela de 72h sem custo extra de chamadas
 
@@ -56,7 +80,7 @@ Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_pe
 **Status: INATIVO** (serviço degradado do lado do órgão, confirmado múltiplas vezes)
 
 - URL: `http://ondas.cptec.inpe.br/~rondas/mares/index.php?cod={codigo}&mes={MM}&ano={AA}` — só responde em HTTP puro, upgrade forçado pra HTTPS falha (`SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL`)
-- **Status confirmado por inspeção direta do HTML**: não é mudança de layout quebrando o parser — a página retorna uma tabela genuinamente vazia (`<div class="tabua">` sem linhas) pra qualquer estação/mês/ano testado, incluindo meses passados. O catálogo de estações (dropdown "Selecione outro local") continua respondendo normalmente — 44 estações no Brasil inteiro, todas já mapeadas em `cities.tide_code` (ver abaixo) desde a expansão pra Centro-Oeste/Norte (22/07/2026), que adicionou os 6 códigos de PA/AP restantes (Ilha da Trindade não tem município habitado associado, fica fora por natureza).
+- **Status confirmado por inspeção direta do HTML**: não é mudança de layout quebrando o parser — a página retorna uma tabela genuinamente vazia (`<div class="tabua">` sem linhas) pra qualquer estação/mês/ano testado, incluindo meses passados. O catálogo de estações (dropdown "Selecione outro local") continua respondendo normalmente — 44 estações no Brasil inteiro, todas já mapeadas em `cities.tide_code` (ver abaixo) desde a expansão pra Centro-Oeste/Norte, que adicionou os 6 códigos de PA/AP restantes (Ilha da Trindade não tem município habitado associado, fica fora por natureza).
 - Investigado como alternativa: o webservice estruturado da Marinha foi descontinuado em 2018. A fonte real hoje é um PDF anual por estação (`marinha.mil.br/chm/.../tabua_{ano}_0.pdf`), tecnicamente parseável via `pdfplumber` (testado com um exemplo de anos anteriores) — mas as páginas de listagem necessárias pra descobrir a URL de cada estação no ano corrente retornam 403 (WAF).
 - **Decisão**: formalizar o fallback neutro (0,5) em vez de investir agora na integração com o PDF.
 - Cache: mensal no Supabase (1 entrada por cidade por mês, quando havia dado).
@@ -74,7 +98,7 @@ Impacto no modelo: a variável de maré (peso 8%) fica sempre em 0,5. A regra au
 - Bbox usado no `read_file` (pushdown, evita carregar o Brasil inteiro em memória) — histórico:
   - Original: `(-45,0, -15,0, -35,0, -1,0)` — cortava oeste do MA, sul da BA, litoral leste de João Pessoa, Fernando de Noronha
   - Ampliado pro Nordeste inteiro: `(-49,5, -19,0, -31,5, -1,5)`
-  - A Bahia nunca tinha sido reprocessada com esse bbox ampliado (só MA/PB/PI/PE foram) — corrigido em 21/07/2026, hydro_proximity=0 na Bahia caiu de 102 pra 12 bairros (os 12 restantes são interior semiárido, sem corpo d'água mapeado nas proximidades — valor correto, não bug)
+  - A Bahia nunca tinha sido reprocessada com esse bbox ampliado (só MA/PB/PI/PE foram) — corrigido depois, hydro_proximity=0 na Bahia caiu de 102 pra 12 bairros (os 12 restantes são interior semiárido, sem corpo d'água mapeado nas proximidades — valor correto, não bug)
 
 ## IBGE — setores censitários 2022
 
@@ -162,9 +186,9 @@ O que foi de fato **integrado** ao cálculo de `hydro_proximity` (combinado via 
 | 20535 | Ilha dos Guarás | PA (Curuçá — pesquisado: a ilha pertence a Curuçá, não é município próprio) |
 | 10615 | Porto de Santana-Icomi | AP (Santana) |
 
-Nota de correção (21/07/2026): a chave que atribui `tide_code` por nome de município (`TIDE_CODE_OVERRIDES` em `upload_state_expansion.js`) era indexada só por nome, sem UF — causou uma colisão real (Candeias-MG, interior, recebeu por engano o código do Porto de Aratu-BA). Corrigido tanto o dado quanto a chave (agora `"Nome::UF"`).
+Nota de correção: a chave que atribui `tide_code` por nome de município (`TIDE_CODE_OVERRIDES` em `upload_state_expansion.js`) era indexada só por nome, sem UF — causou uma colisão real (Candeias-MG, interior, recebeu por engano o código do Porto de Aratu-BA). Corrigido tanto o dado quanto a chave (agora `"Nome::UF"`).
 
-Nota sobre Porto de Santana-Icomi (22/07/2026): o próprio catálogo do CPTEC rotula essa estação como "-AM" (Amazonas), mas geograficamente é Amapá — pesquisado e confirmado: ICOMI (Indústria e Comércio de Minérios) operou a mina de manganês de Serra do Navio/AP e escoava pelo Porto de Santana, no município de Santana-AP. Duas estações do catálogo ficaram sem atribuição por ambiguidade: Ilha do Mosqueiro (10525, é distrito da própria Belém, já coberto por 10520) e "Barra Norte do Rio Amazonas-Ponta do Céu" (10653, baliza de navegação em alto-mar na foz do Amazonas, candidatos ambíguos demais entre Oiapoque/Chaves/Afuá pra atribuir com confiança).
+Nota sobre Porto de Santana-Icomi: o próprio catálogo do CPTEC rotula essa estação como "-AM" (Amazonas), mas geograficamente é Amapá — pesquisado e confirmado: ICOMI (Indústria e Comércio de Minérios) operou a mina de manganês de Serra do Navio/AP e escoava pelo Porto de Santana, no município de Santana-AP. Duas estações do catálogo ficaram sem atribuição por ambiguidade: Ilha do Mosqueiro (10525, é distrito da própria Belém, já coberto por 10520) e "Barra Norte do Rio Amazonas-Ponta do Céu" (10653, baliza de navegação em alto-mar na foz do Amazonas, candidatos ambíguos demais entre Oiapoque/Chaves/Afuá pra atribuir com confiança).
 
 ## Investigadas e descartadas
 

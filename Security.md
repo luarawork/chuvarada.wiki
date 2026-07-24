@@ -1,0 +1,51 @@
+# Security
+
+Modelo de segurança atual do Chuvarada. Esta página descreve o **estado corrente**, não uma auditoria histórica — pro relatório completo com achados, evidências e o processo de correção, ver `docs/relatorio_vulnerabilidades.md` no repositório principal.
+
+## RLS (Row Level Security)
+
+- **Leitura pública** nas tabelas de dado geoespacial/clima/score: `cities`, `neighborhoods`, `risk_scores`, `risk_events`, `tide_cache`, `weather_cache`, `merge_cache`, `historical_events`, `municipalities` — nenhuma tem policy de escrita pública (escrita em lote passa pelo pool `pg` server-side, que bypassa RLS).
+- **Relatos e sugestões**: leitura pública condicional (`user_reports` só mostra `status='active'` pra quem não é o dono), inserção anônima permitida (com rate limit, ver abaixo), atualização restrita ao próprio dono (`auth.uid() = user_id`).
+- **`report_reactions`**: sem nenhuma policy de leitura — corrigido depois de confirmar que a policy anterior (`using (true)`) expunha `user_id`/`ip_hash` de qualquer usuário publicamente via REST. O app nunca precisou ler essa tabela do cliente (só os contadores já agregados em `user_reports`), então RLS sem policy de select é o estado correto, não um bug.
+- **`system_locks`, `cron_run_stats`, `city_risk_summary`**: RLS habilitado sem nenhuma policy — inacessíveis via REST pra qualquer chamador client-side (mais restritivo que "leitura pública", é leitura zero). Só acessadas server-side via pool `pg`.
+- **`user_favorites`, `notifications`**: restritas a `auth.uid() = user_id`.
+
+Ver [Database](Database) pra detalhamento tabela por tabela.
+
+## Autenticação do cron
+
+Os 3 endpoints de cron (`/api/cron/scores`, `/api/cron/weather`, `/api/cron/update`) exigem `Authorization: Bearer <CRON_SECRET>` com comparação **fail-closed** (se `CRON_SECRET` não estiver configurada no ambiente, o endpoint rejeita — não autentica por acidente) e **timing-safe** (não vaza informação do segredo por diferença de tempo de comparação byte a byte).
+
+`GET /api/health` segue o mesmo padrão: sem o header correto, devolve só um status básico; com ele, o detalhe completo (consumo de cota por API, distribuição do último ciclo).
+
+## Rate limiting
+
+- **Relatos/reações/sugestões anônimos**: limitados por IP (`lib/reportRateLimit.ts`), usando o **último** IP da cadeia `X-Forwarded-For` (o mais próximo do proxy confiável da plataforma de deploy, não o primeiro — que o cliente pode forjar livremente).
+- **Relatos/reações/sugestões autenticados**: também têm rate limit (não ficam sem limite só por terem conta — criar conta programaticamente não é uma barreira significativa por si só).
+- **Clima (Open-Meteo/WeatherAPI)**: `DailyRateLimiter` interno com teto abaixo da cota real de cada provedor — ver [Stack](Stack).
+- **GETs de leitura pública** (`/api/neighborhoods`, `/api/municipalities`, etc.): sem throttle próprio, mas protegidos por `LIMIT` nas queries — não são consultas "infinitas", ainda que nada impeça bater no endpoint repetidamente. Aceito como risco baixo pro modelo de ameaça atual.
+
+## Validação de input
+
+- Parâmetros de bbox, datas, coordenadas e identificadores validados antes de entrar em query (formato, range, tipo).
+- `/api/history`: `state` validado como 2 letras maiúsculas antes de virar parte da chave no Backblaze B2; consulta ao Supabase (`<48h`) tem teto explícito de linhas.
+- Mensagens de erro voltadas ao cliente não expõem detalhe interno (nome de coluna/constraint do Postgres, stack de biblioteca) — erros são normalizados antes de sair pro JSON de resposta.
+
+## Headers de segurança
+
+`next.config.mjs` define `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` e `Permissions-Policy` em todas as respostas — o app não é mais embedável num iframe de terceiro sem controle, e ganha as proteções básicas de MIME-sniffing/referrer.
+
+## O que já era seguro por padrão (confirmado, não precisou de correção)
+
+- **XSS**: nenhum `dangerouslySetInnerHTML`/`innerHTML` no projeto. O único lugar que monta HTML por string (popup de relato no mapa) escapa a descrição do usuário explicitamente antes de interpolar.
+- **`risk_scores`**: RLS sem nenhuma policy de escrita — confirmado que INSERT direto com a anon key é rejeitado.
+- **`user_reports`**: sem policy de DELETE — ninguém apaga relato via REST, nem o próprio dono.
+
+## Riscos aceitos (documentados, não corrigidos)
+
+- **`IP_HASH_SALT` é um salt único, nunca rotacionado.** Aceitável hoje porque o hash nunca é comparado/exposto em lugar nenhum — mas se esse salt específico vazar algum dia, o histórico de `ip_hash` já gravado vira reversível por força bruta. Não urgente, documentado como trade-off.
+- **`LIMIT` de `/api/reports?state=` interpolado como constante do código** (nunca vem de input do usuário) em vez de bind parameter — seguro hoje, mas é um padrão frágil se algum dia alguém trocar por um valor vindo de request sem perceber o precedente.
+
+## Item em aberto: versão do Next.js
+
+O projeto roda Next.js 14.2.35, com advisories conhecidas de segurança (`npm audit`) nessa versão e em dependências do `next-pwa`. Uma tentativa de atualizar pra uma versão mais recente foi revertida: a versão nova troca o bundler padrão pra Turbopack, e `next-pwa` (última versão publicada, sem releases recentes) só funciona injetando uma config de `webpack()` customizada — as duas coisas não são compatíveis sem trocar o gerador de service worker primeiro. Ver [Roadmap](Roadmap) pro caminho de atualização (trocar `next-pwa` por uma alternativa mantida, ou gerar o service worker manualmente, antes de revisitar a versão do Next).

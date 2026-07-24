@@ -15,7 +15,7 @@ A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação 
 
 ## Por que rain_peak_3h em vez de rain_intensity
 
-`rain_intensity` capturava só o valor no instante exato em que o cron rodava. Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron. `rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco. Implementado em 19-20/07/2026.
+`rain_intensity` capturava só o valor no instante exato em que o cron rodava. Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron. `rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco. Implementado depois de observar esse padrão em produção.
 
 ## Limiares
 
@@ -56,13 +56,13 @@ Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback 
 
 ## Validações com eventos reais
 
-**Natal, 18-19/07/2026**: 102-113,6mm em 24h confirmados (Emparn/Tribuna do Norte) — o modelo, usando o MERGE, classificou corretamente como crítico (ex.: Pitimbú, `rain_72h≈127-147mm` via MERGE contra ~30mm que a Open-Meteo sozinha reportava no mesmo período — a diferença que justifica manter o MERGE como fonte prioritária de chuva acumulada/pico).
+**Natal**: 102-113,6mm em 24h confirmados (Emparn/Tribuna do Norte) — o modelo, usando o MERGE, classificou corretamente como crítico (ex.: Pitimbú, `rain_72h≈127-147mm` via MERGE contra ~30mm que a Open-Meteo sozinha reportava no mesmo período — a diferença que justifica manter o MERGE como fonte prioritária de chuva acumulada/pico).
 
-**Natal, 21/07/2026 — validação oficial do modelo**: 17 pontos de alagamento noticiados na cidade (fonte: STTU) — **13 de 13 bairros correspondentes** já estavam em crítico no modelo, com `rain_72h` na faixa de 127-147mm via MERGE. Esse mesmo incidente expôs a race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida no mesmo dia. Esta é a validação mais forte que o modelo teve até hoje.
+**Natal — validação oficial do modelo**: 17 pontos de alagamento noticiados na cidade (fonte: STTU) — **13 de 13 bairros correspondentes** já estavam em crítico no modelo, com `rain_72h` na faixa de 127-147mm via MERGE. Esse mesmo incidente expôs a race condition real entre o MERGE e o cron de scores rodando fora de ordem (ver [Stack](Stack)), corrigida logo em seguida. Esta é a validação mais forte que o modelo teve até hoje.
 
 **Rio Grande do Sul, frente fria (expansão Sul/Sudeste)**: ~95% dos bairros do estado em atenção/crítico simultaneamente — padrão consistente com chuva frontal cobrindo o estado inteiro, diferente do padrão localizado/convectivo típico do Nordeste. Validação qualitativa de que o modelo responde de forma coerente a um regime de chuva bem diferente do que foi originalmente calibrado.
 
-Teste sintético (19/07/2026): `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0,3, hydro_proximity=0,8, tide_level=0,6` → score 0,743 → crítico ✅
+Teste sintético: `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0,3, hydro_proximity=0,8, tide_level=0,6` → score 0,743 → crítico ✅
 
 ## Limitações honestas
 

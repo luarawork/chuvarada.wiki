@@ -7,7 +7,7 @@ Supabase (Postgres gerenciado). Todas as tabelas com escrita em lote (upload de 
 ### cities — 5.570 municípios (27 estados, Brasil inteiro)
 `id`, `name`, `state`, `lat`, `lng`, `tide_code`, `data_level` (full/partial/minimal), `active`, `created_at`
 
-Critério de `data_level` (revisado em 21/07/2026, sem mudança na expansão pra Centro-Oeste/Norte):
+Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 - **full** (3): Salvador, Recife, Natal — bairro real + hidrografia municipal própria combinada com a BHO nacional.
 - **partial** (167): hidrografia local/regional real e integrada (não só identificada) — Aracaju (MapAju) e os 71 municípios de Sergipe (SERhidro), os municípios costeiros marcados nas expansões anteriores, e 5 municípios costeiros do Norte (Macapá/Calçoene-AP, Afuá/Bragança/Soure-PA) que casaram bairro real + litoral no critério automático.
 - **minimal** (5.400): só clima + SRTM + BHO nacional, sem refinamento local. Inclui todo o Centro-Oeste/Norte, onde além disso o modelo tem a limitação estrutural de não capturar cheias sazonais de rio (ver [Cobertura](Cobertura)).
@@ -50,7 +50,7 @@ Critério de `data_level` (revisado em 21/07/2026, sem mudança na expansão pra
 
 `geometry_simplified` com tolerância 0,02° — escolhida depois de medir que a tolerância original (0,005°) levava ~7,4s/7,7MB pra carregar o Brasil inteiro no modo heatmap; 0,02° cobre os 5.567 municípios com polígono casado em ~1,3s/3,2MB.
 
-A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/2026) — nunca era lida em lugar nenhum do app (só `geometry_simplified`, ver `app/api/municipalities/route.ts`), e pra malha nacional inteira ela sozinha gerava um GeoJSON de 604MB que estourava o limite de string do Node no upload. Peso morto real, não só contorno de limite.
+A coluna `geometry` (resolução plena) foi removida na migração 024 — nunca era lida em lugar nenhum do app (só `geometry_simplified`, ver `app/api/municipalities/route.ts`), e pra malha nacional inteira ela sozinha gerava um GeoJSON de 604MB que estourava o limite de string do Node no upload. Peso morto real, não só contorno de limite.
 
 ### user_favorites — bairros salvos por usuário
 `id`, `user_id` (`auth.users`), `neighborhood_id`
@@ -60,6 +60,20 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/20
 
 ### historical_events — eventos históricos para validação do modelo
 `id`, `city_id`, `neighborhood_id` (sempre `null` hoje), `event_type`, `event_date`, `source`, `raw_data`, `created_at`. 55 eventos importados (precipitação extrema INMET, Salvador/Recife/Natal) — granularidade de cidade, não de bairro (o S2ID não tinha eventos de alagamento datados por bairro).
+
+### user_reports — relatos de alagamento feitos por usuários (migração 026)
+`id`, `lat`/`lng`, `neighborhood_id`, `city_id`, `severity` (leve/moderado/grave), `description`, `user_id` (nulo se anônimo), `is_anonymous`, `ip_hash`, `confirmations`/`denials`, `status` (active/resolved/expired/removed), `resolved_at`, `model_score`/`model_level`/`model_rain_72h`/`model_rain_peak_3h` (contexto do modelo no momento do relato, pra cruzamento futuro — ver `/analise`), `created_at`, `expires_at`, `app_version`, `user_agent`.
+
+Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o mapa atualizar sem refresh quando alguém cria ou reage a um relato.
+
+### report_reactions — confirmações/negações de relatos por outros usuários (migração 026)
+`id`, `report_id`, `user_id` (nulo se anônimo), `ip_hash`, `reaction` (confirm/deny), `created_at`. Unique em `(report_id, user_id)` e `(report_id, ip_hash)` — 1 reação por pessoa por relato.
+
+### user_suggestions — sugestões enviadas pelo modal compartilhado (migração 027, `ip_hash` na 030)
+`id`, `user_id` (nulo se anônimo), `type` (bug/feature/data/coverage/other), `description`, `contact_email`, `status` (open/reviewing/closed), `ip_hash`, `created_at`.
+
+### cron_run_stats — estatísticas do ciclo mais recente do cron (migração 017)
+`id`, `total_cities`, `openmeteo_count`, `weatherapi_fallback_count`, `cache_emergency_count`, `neutral_fallback_count`, `completed_at`. Alimenta `GET /api/health` — os contadores de rate limit em memória do processo não sobrevivem a um cold start serverless, então esta tabela é a única fonte confiável em produção pra saber a distribuição de fontes de clima do ciclo mais recente.
 
 ## Views
 
@@ -82,8 +96,11 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/20
 ## RLS
 
 - **Leitura pública** (`select using (true)`): `cities`, `neighborhoods`, `risk_scores`, `risk_events`, `tide_cache`, `weather_cache`, `merge_cache`, `historical_events`, `municipalities`.
+- **Leitura pública condicional**: `user_reports` — só `status='active'` (`reports_owner_read`, migração 028, dá ao dono acesso aos próprios relatos independente do status, pra listar em `/perfil`).
+- **Escrita anônima permitida, leitura restrita/nenhuma**: `user_suggestions` (`suggestions_anyone_insert` + `suggestions_owner_read` — só o autor vê a própria sugestão), `user_reports` (`reports_anyone_insert` + `reports_owner_update`).
+- **Sem policy de leitura nenhuma** (RLS habilitado, mas nenhuma policy de select — inacessível via REST pra qualquer chamador client-side): `report_reactions` desde a correção do achado crítico C1 da auditoria de segurança (a policy `reactions_public_read` expunha `user_id`/`ip_hash` de qualquer usuário publicamente — ver [Security](Security)).
 - **Linha própria** (`auth.uid()`): `user_favorites` (leitura e escrita), `notifications` (só leitura).
-- **RLS ativado sem nenhuma policy**: `city_risk_summary` e `system_locks` — ficam inacessíveis pro client Supabase do browser (não precisam de policy pública porque só são lidas/escritas server-side, via pool `pg` direto que bypassa RLS).
+- **RLS ativado sem nenhuma policy**: `city_risk_summary`, `system_locks` e `cron_run_stats` — ficam inacessíveis pro client Supabase do browser (não precisam de policy pública porque só são lidas/escritas server-side, via pool `pg` direto que bypassa RLS).
 
 ## Retenção do histórico
 
@@ -91,7 +108,7 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/20
 - 2 semanas: agregado por hora.
 - Além disso: agregado por dia (via `pg_cron`).
 
-## Migrações (001 a 024)
+## Migrações (001 a 030)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -111,7 +128,7 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/20
 | 014 | `014_weather_cache_rain_source.sql` | Coluna `rain_source` em `weather_cache` |
 | 015 | `015_risk_scores_rain_source.sql` | Coluna `rain_source` em `risk_scores` |
 | 016 | `016_weather_cache_weather_source.sql` | Coluna `weather_source` em `weather_cache` (Open-Meteo → WeatherAPI) |
-| 017 | `017_layered_fallback.sql` | Redefine `weather_source` pra "qual camada do fallback", não só "qual provedor" |
+| 017 | `017_layered_fallback.sql` | Redefine `weather_source` pra "qual camada do fallback", não só "qual provedor" + tabela `cron_run_stats` |
 | 018 | `018_system_locks.sql` | Tabela `system_locks` |
 | 019 | `019_neighborhoods_centroid.sql` | `centroid_lat`/`centroid_lng` em `neighborhoods` + índice |
 | 020 | `020_refresh_latest_risk_scores_view.sql` | Recria `latest_risk_scores` (corrige o congelamento de colunas) |
@@ -119,3 +136,9 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 (22/07/20
 | 022 | `022_city_risk_summary.sql` | Tabela `city_risk_summary` + índices `neighborhoods_city_id`/`cities_lat_lng` |
 | 023 | `023_municipalities.sql` | Tabela `municipalities` (polígonos pros modos heatmap/município) |
 | 024 | `024_drop_municipalities_geometry.sql` | Remove a coluna `geometry` (resolução plena) de `municipalities` — nunca lida pelo app, e inviabilizava o upload nacional (GeoJSON de 604MB) |
+| 025 | `025_disable_old_retention.sql` | Desativa o downsampling de `risk_scores` via `pg_cron` da migração 004 — superado pelo arquivamento pro Backblaze B2, os dois faziam trabalho sobreposto e conflitante |
+| 026 | `026_user_reports.sql` | Tabelas `user_reports` e `report_reactions` + RLS + Realtime |
+| 027 | `027_user_suggestions.sql` | Tabela `user_suggestions` + RLS |
+| 028 | `028_reports_owner_read.sql` | Policy `reports_owner_read` — dono vê os próprios relatos mesmo expirados/resolvidos (`/perfil`) |
+| 029 | `029_fix_report_reactions_rls.sql` | Remove a policy `reactions_public_read` de `report_reactions` — corrige achado crítico de segurança (ver [Security](Security)) |
+| 030 | `030_suggestions_ip_hash.sql` | Coluna `ip_hash` + índice em `user_suggestions` — habilita rate limit por IP |

@@ -1,0 +1,65 @@
+# Features
+
+O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada por trás, ver [Architecture](Architecture); pra o modelo de risco em si, ver [Score Model](Score-Model).
+
+## Mapa de risco
+
+- Mapa do Brasil inteiro (Leaflet + tiles CartoDB Dark Matter), com 3 modos que trocam automaticamente conforme o zoom:
+  - **Heatmap** (zoom < 7): 1 polígono municipal bem translúcido por cidade, colorido pelo pior nível entre seus bairros.
+  - **Município** (zoom 7–10): mesmos polígonos, mais opacos, com tooltip de nome/nível no hover.
+  - **Bairro** (zoom ≥ 10): polígonos de bairro reais — clicar abre o painel de detalhe.
+- Cores por nível: verde (normal), amarelo (atenção), vermelho (crítico) — ver [Score Model](Score-Model) pros limiares.
+- Alternância de camada de mapa: "Modo Padrão" (Dark Matter, tema escuro do app) e "Modo Rua" (CartoDB Voyager, mais claro e com mais detalhe de rua) — útil na hora de marcar um relato com precisão.
+- Atualização em tempo real via Supabase Realtime: bairros visíveis recalculados pelo cron aparecem com a cor nova sem precisar recarregar a página.
+
+## Painel de detalhe do bairro
+
+- Ao clicar num bairro: score atual, nível, breakdown das variáveis que entraram no cálculo, gráfico de histórico do score, e previsão do tempo (atual + ~12h).
+- Indicação visual quando o bairro é uma aproximação por distrito/subdistrito administrativo (não tem nome de bairro real no Censo).
+
+## Busca
+
+- Busca de cidade ou bairro pelo nome, com voo direto (`flyTo`) pro local encontrado no mapa.
+
+## Relatos da comunidade
+
+- Qualquer pessoa pode marcar um ponto de alagamento no mapa (modo relato, cursor crosshair), com gravidade leve/moderado/grave e descrição opcional.
+- Relatos existentes aparecem no mapa como pins e podem ser confirmados ou negados por outros usuários.
+- Relato guarda o score/nível do modelo no momento em que foi criado, pra permitir cruzamento posterior entre "o que a comunidade viu" e "o que o modelo calculou" — ver `/analise`.
+- Relatos expiram automaticamente (job de limpeza no cron de scores); usuário autenticado pode marcar o próprio relato como resolvido.
+- Suporta relato anônimo (rate limit por IP, sem exigir login) e autenticado (aparece em "Meus relatos" no perfil).
+
+## Favoritos
+
+- Bairros favoritos ficam salvos por usuário (`user_favorites`) e disponíveis em `/favoritos`.
+- O app abre direto no bairro favorito ao entrar, se houver um.
+
+## Autenticação
+
+- Cadastro/login por e-mail e senha via Supabase Auth.
+- Funcionalidades que não exigem login (ver mapa, criar relato anônimo) continuam acessíveis sem conta — autenticação é opcional, não uma barreira de entrada.
+
+## `/perfil`
+
+- Favoritos, relatos feitos pelo próprio usuário (inclusive expirados/resolvidos) e um canal de sugestões.
+
+## Sugestões
+
+- Modal compartilhado (acessível de `/perfil` e `/como-funciona`) pra enviar sugestão categorizada: bug, funcionalidade, dado ou cobertura geográfica, com e-mail de contato opcional.
+
+## `/analise`
+
+- Comparação entre os relatos da comunidade e o que o modelo calculou pro mesmo local/período — a forma mais direta de ver se o modelo está acertando na prática, não só em teste sintético.
+
+## `/como-funciona`
+
+- Explicação do modelo de risco em linguagem acessível, sem jargão técnico — pensada pro cidadão comum, não pra quem já leu esta Wiki.
+
+## PWA (Progressive Web App)
+
+- Instalável como app nativo (ícone na tela inicial, sem barra de navegador) em Android, iOS e desktop.
+- Service worker desabilitado em desenvolvimento, ativo em produção via `next-pwa`.
+
+## Transparência sobre limitações
+
+- O rodapé e a página `/como-funciona` admitem abertamente o que o modelo não cobre (sem dado de bueiro/galeria pluvial, maré em fallback neutro, distrito em vez de bairro em algumas cidades) — ver [Cobertura](Cobertura) pro detalhamento completo.
