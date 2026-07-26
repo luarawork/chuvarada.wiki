@@ -48,6 +48,7 @@ Favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/n
 - [Security](Security) — modelo de segurança atual (RLS, rate limiting, autenticação de cron)
 - [Testing](Testing) — como o projeto verifica correção (sem suíte automatizada)
 - [Roadmap](Roadmap) — o que falta, por prioridade
+- [Fontes e Referências](Fontes-e-Referencias) — fontes usadas no modelo, validações contra eventos reais, contexto climático
 
 ## Links
 
