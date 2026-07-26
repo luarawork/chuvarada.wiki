@@ -2,12 +2,6 @@
 
 O que falta, organizado por urgência. Reflete o estado real do projeto — itens resolvidos desde a última revisão foram removidos, não só marcados como feitos.
 
-## Antes do deploy
-
-- **Configurar os secrets da GitHub Action** (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, mais os 4 do Backblaze B2) — sem eles, os workflows existem no código mas nunca disparam de fato. Ver `scripts/SETUP_ACTIONS.md`.
-- **Testar os 3 workflows via `workflow_dispatch`** manual antes de confiar no agendamento automático.
-- **Decidir a plataforma de hospedagem** (Vercel, Netlify, ou outra) — o cron já está decidido (GitHub Actions, ver [Architecture](Architecture)), mas onde o Next.js em si roda continua em aberto.
-
 ## Curto prazo (pós-deploy)
 
 - **Maré**: CPTEC/INPE segue inativo, sem alternativa estruturada encontrada até agora (webservice da Marinha descontinuado em 2018; PDF anual por estação tecnicamente parseável, mas as páginas de listagem do ano corrente retornam 403/WAF). Vale revisitar periodicamente se o CPTEC ou a Marinha mudarem a forma de publicar o dado.

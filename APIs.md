@@ -4,7 +4,7 @@ Esta página cobre duas coisas distintas: os **endpoints da própria aplicação
 
 ## Endpoints da aplicação
 
-Todos em `app/api/`. Nenhum usa `SUPABASE_SERVICE_ROLE_KEY` (não configurada) — escrita/leitura privilegiada passa por pool `pg` direto (bypassa RLS), leitura pública comum usa `supabase-js` normalmente.
+Todos em `app/api/`. A maior parte da escrita/leitura privilegiada passa por pool `pg` direto (bypassa RLS); leitura pública comum usa `supabase-js` normalmente. Exceção: os endpoints admin de `/sugestoes` usam `SUPABASE_SERVICE_KEY` (client admin do `supabase-js`), porque precisam ler/atualizar sugestões de qualquer usuário, não só as do dono da sessão.
 
 | Método + rota | Params | Autenticação | O que faz |
 |---|---|---|---|
@@ -19,10 +19,16 @@ Todos em `app/api/`. Nenhum usa `SUPABASE_SERVICE_ROLE_KEY` (não configurada) �
 | `POST /api/reports` | body (lat/lng/severity/description) | Opcional (`Authorization: Bearer <token>` do Supabase Auth, ou anônimo com rate limit por IP) | Cria um relato de alagamento |
 | `POST /api/reports/[id]/react` | body (`confirm`/`deny`) | Opcional (mesma regra acima) | Confirma ou nega um relato existente |
 | `POST /api/suggestions` | body (type/description/contact_email) | Opcional (mesma regra acima) | Envia sugestão (bug/funcionalidade/dado/cobertura) |
+| `GET /api/suggestions/all` | — | `x-admin-password: <ADMIN_PASSWORD>` | Lista todas as sugestões de todos os usuários — usado pela página interna `/sugestoes` (ver [Features](Features) e [Security](Security)) |
+| `PATCH /api/suggestions/[id]` | body (`status`) | `x-admin-password: <ADMIN_PASSWORD>` | Atualiza o status de uma sugestão (open/in_review/resolved) |
+| `DELETE /api/suggestions/[id]` | — | `x-admin-password: <ADMIN_PASSWORD>` | Remove uma sugestão |
 | `GET /api/cron/scores` | — | `Authorization: Bearer <CRON_SECRET>` | Cron A — recalcula `risk_scores` a partir do cache já existente, sem chamar API de clima |
+| `POST /api/cron/scores/emergency` | body (`cells: {grid_lat, grid_lng}[]`, máx. 500) | `Authorization: Bearer <CRON_SECRET>` | Recalcula na hora só os bairros perto das células informadas — disparado por `fetch_merge_cptec.py` quando detecta chuva intensa (`rain_72h > 100mm` ou `rain_peak_3h > 30mm`), sem esperar o próximo ciclo horário do Cron A |
 | `GET /api/cron/weather` | — | `Authorization: Bearer <CRON_SECRET>` | Cron B — atualiza `weather_cache` aos poucos, em lotes |
 | `GET /api/cron/update` | — | `Authorization: Bearer <CRON_SECRET>` | Cron único original — **depreciado**, mantido só como fallback manual (ver [Architecture](Architecture)) |
 | `GET /api/health` | — | `Authorization: Bearer <CRON_SECRET>` pra detalhe completo; sem header devolve só status básico | Consumo de cota das APIs de clima e distribuição por camada de fallback do ciclo mais recente |
+
+Fora de `app/api/`: `get_db_size()` é uma função RPC do próprio Postgres (`security definer`, `grant execute` pra `anon`), chamada via `POST .../rest/v1/rpc/get_db_size` — não por um endpoint da aplicação, mas pela Action `monitor-database.yml` (ver [Architecture](Architecture) e [Database](Database)).
 
 ## Status resumido
 

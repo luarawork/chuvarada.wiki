@@ -18,6 +18,14 @@ Os 3 endpoints de cron (`/api/cron/scores`, `/api/cron/weather`, `/api/cron/upda
 
 `GET /api/health` segue o mesmo padrão: sem o header correto, devolve só um status básico; com ele, o detalhe completo (consumo de cota por API, distribuição do último ciclo).
 
+## Autenticação de `/sugestoes`
+
+A página interna `/sugestoes` (lista todas as sugestões de todos os usuários — ver [Features](Features)) é protegida por `ADMIN_PASSWORD`, comparada no mesmo padrão fail-closed/timing-safe do `CRON_SECRET` (`verifyAdminPassword` em `lib/auth.ts`): sem a variável configurada no ambiente, o acesso é negado por padrão, não liberado por acidente.
+
+- O cliente envia a senha no header `x-admin-password`; os 3 endpoints envolvidos (`GET /api/suggestions/all`, `PATCH`/`DELETE /api/suggestions/[id]`) checam esse header antes de qualquer leitura ou escrita — o pedido original só mencionava proteger a leitura, mas deixar as rotas de mutação abertas anularia o propósito da senha.
+- A senha em si fica em `sessionStorage` no navegador (não um simples booleano "autenticado") pra poder ser reenviada em cada requisição subsequente — some ao fechar a aba.
+- Esses endpoints usam o client admin (`SUPABASE_SERVICE_KEY`) pra ler/atualizar sugestões de qualquer usuário, já que a RLS de `user_suggestions` restringe cada um às próprias (ver [Database](Database)) — a senha é o que protege esse bypass de RLS, não uma camada opcional.
+
 ## Rate limiting
 
 - **Relatos/reações/sugestões anônimos**: limitados por IP (`lib/reportRateLimit.ts`), usando o **último** IP da cadeia `X-Forwarded-For` (o mais próximo do proxy confiável da plataforma de deploy, não o primeiro — que o cliente pode forjar livremente).

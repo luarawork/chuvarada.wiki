@@ -1,6 +1,6 @@
 # Banco de Dados
 
-Supabase (Postgres gerenciado). Todas as tabelas com escrita em lote (upload de bairros, cron) são acessadas via pool `pg` direto, que bypassa RLS — não há `SUPABASE_SERVICE_ROLE_KEY` configurada.
+Supabase (Postgres gerenciado). Todas as tabelas com escrita em lote (upload de bairros, cron) são acessadas via pool `pg` direto, que bypassa RLS. Existe também uma `SUPABASE_SERVICE_KEY` (client admin do `supabase-js`), usada num único lugar: os endpoints internos de `/sugestoes`, pra ler/atualizar sugestões de qualquer usuário apesar da RLS restringir cada um às próprias — ver [Security](Security).
 
 ## Tabelas
 
@@ -15,10 +15,10 @@ Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 **Nota sobre granularidade natural do Censo**: 384 municípios têm `name_source='bairro'` por granularidade natural do Censo 2022, sem nenhum processamento adicional de hidrografia local ou maré. Foram mantidos em `data_level='minimal'` porque a granularidade de bairro por si só não justifica upgrade — o critério é qualidade dos dados de risco (hidrografia, maré), não nomenclatura. Ver [Cobertura](Cobertura) para os detalhes de cada caso realmente integrado.
 
 ### neighborhoods — 28.483 bairros/distritos/subdistritos
-`id`, `city_id`, `name`, `name_source` (bairro/subdistrito/distrito), `geometry` (GeoJSON original), `geometry_simplified` (Douglas-Peucker ~100m, migração 021), `terrain_slope`, `hydro_proximity`, `is_coastal`, `centroid_lat`/`centroid_lng` (migração 019, indexado), `created_at`
+`id`, `city_id`, `name`, `name_source` (bairro/subdistrito/distrito), `geometry_simplified` (Douglas-Peucker ~100m, migração 021), `terrain_slope`, `hydro_proximity`, `is_coastal`, `centroid_lat`/`centroid_lng` (migração 019, indexado), `created_at`
 
-- `geometry_simplified` é o que os endpoints de viewport servem por padrão — corta boa parte do payload sem distorcer visivelmente o bairro; `geometry` original fica preservada intacta.
 - `name_source`: `bairro` = `NM_BAIRRO` real do Censo; `subdistrito`/`distrito` = fallback quando o município não tem bairro nomeado (aparece como "Área sem denominação oficial" na UI).
+- A coluna `geometry` (resolução plena) foi removida na migração 032 — mesmo raciocínio da 024 em `municipalities`: nenhum endpoint lia o original diretamente (`/api/neighborhoods` já servia só `geometry_simplified`, com fallback via `coalesce` que também foi removido), então era só peso morto (confirmado 0 linhas com `geometry_simplified` nulo antes de dropar).
 
 ### risk_scores — série temporal de score por bairro
 `id`, `neighborhood_id`, `score`, `level` (normal/attention/critical), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h` (migração 012), `rain_source` (migração 015), `terrain_slope`, `hydro_proximity`, `tide_level`, `wind_speed`, `wind_direction`, `humidity`, `pressure`, `auto_critical`, `auto_critical_reason`, `calculated_at`
@@ -35,7 +35,15 @@ Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 `id`, `city_id`, `lat`, `lng` (coordenada da célula, migração 009 — antes era 1 clima por cidade inteira), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h`, `rain_source`, `weather_source` (migração 013/017 — qual camada do fallback), `wind_speed`, `wind_direction`, `humidity`, `pressure`, `fetched_at`
 
 ### merge_cache — cache da precipitação MERGE/CPTEC por célula (~10km)
-`id`, `lat`, `lng`, `grid_lat`, `grid_lng`, `rain_72h`, `rain_peak_3h`, `data_date`, `data_hour`, `source`, `fetched_at`. Unique em `(grid_lat, grid_lng, data_date)`.
+`id`, `lat`, `lng`, `grid_lat`, `grid_lng`, `rain_72h`, `rain_peak_3h`, `data_date`, `data_hour`, `is_near_neighborhood` (migração 034), `source`, `fetched_at`. Unique em `(grid_lat, grid_lng, data_date)`.
+
+- `is_near_neighborhood`: marca se a célula fica perto de algum bairro real (ver `merge_cache_cells` abaixo) — usada pela retenção em 2 níveis do arquivamento (ver [Architecture](Architecture)).
+- O `UPSERT` (`on conflict (grid_lat, grid_lng, data_date) do update ... where merge_cache.rain_72h is distinct from excluded.rain_72h or ...`) só reescreve a linha quando algum valor realmente muda — como o cron roda de hora em hora mas o produto MERGE DAILY só publica 1x/dia, a maioria das ~167 mil células do bbox nacional não muda de uma hora pra outra; a cláusula `WHERE` evita gerar tupla morta nesses casos (ver diagnóstico de bloat abaixo).
+
+### merge_cache_cells — quais células da grade MERGE ficam perto de um bairro real (migração 034)
+`grid_lat`, `grid_lng` (chave primária composta), `is_near_neighborhood`
+
+Populada a partir de `neighborhoods.centroid_lat/lng`, snapada pra grade nativa do MERGE (origem `-120.05`/`-60.05`, passo 0,1°) — a mesma fórmula usada em `app/api/cron/scores/emergency` pra achar bairros afetados por uma célula. Tabela pequena e estática (recriável rodando o `INSERT ... ON CONFLICT DO NOTHING` da migração de novo), consultada 1x por execução do `fetch_merge_cptec.py`.
 
 ### system_locks — locks de execução (migração 018)
 `key`, `locked_at`, `locked_by`. Chaves em uso: `merge_cache_write` (máx. 30min, protege `fetch_merge_cptec.py`) e `cron_running` (máx. 15min, protege `/api/cron/update`) — evita tanto 2 disparos simultâneos do cron quanto a race condition entre os dois scripts (ver incidente de Natal, [Score Model](Score-Model)).
@@ -70,7 +78,7 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 `id`, `report_id`, `user_id` (nulo se anônimo), `ip_hash`, `reaction` (confirm/deny), `created_at`. Unique em `(report_id, user_id)` e `(report_id, ip_hash)` — 1 reação por pessoa por relato.
 
 ### user_suggestions — sugestões enviadas pelo modal compartilhado (migração 027, `ip_hash` na 030)
-`id`, `user_id` (nulo se anônimo), `type` (bug/feature/data/coverage/other), `description`, `contact_email`, `status` (open/reviewing/closed), `ip_hash`, `created_at`.
+`id`, `user_id` (nulo se anônimo), `type` (bug/feature/data/coverage/other), `description`, `contact_email`, `status` (open/in_review/resolved — migração 031, renomeado de open/reviewing/closed pra bater com a página `/sugestoes`), `ip_hash`, `created_at`.
 
 ### cron_run_stats — estatísticas do ciclo mais recente do cron (migração 017)
 `id`, `total_cities`, `openmeteo_count`, `weatherapi_fallback_count`, `cache_emergency_count`, `neutral_fallback_count`, `completed_at`. Alimenta `GET /api/health` — os contadores de rate limit em memória do processo não sobrevivem a um cold start serverless, então esta tabela é a única fonte confiável em produção pra saber a distribuição de fontes de clima do ciclo mais recente.
@@ -108,7 +116,27 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 - 2 semanas: agregado por hora.
 - Além disso: agregado por dia (via `pg_cron`).
 
-## Migrações (001 a 030)
+## Arquivamento pro Backblaze B2
+
+`scripts/archive_to_b2.ts` (rodado diariamente pela Action `archive-history.yml`) move pro B2 e apaga do Supabase 4 tabelas, cada uma com sua própria janela de retenção:
+
+| Tabela | Retenção no Supabase | Critério |
+|---|---|---|
+| `risk_scores` | 48h | `calculated_at` |
+| `merge_cache` (perto de bairro) | 4 dias | `is_near_neighborhood = true` |
+| `merge_cache` (longe de bairro) | 1 dia | `is_near_neighborhood = false` |
+| `weather_cache` | 24h (preserva a leitura mais recente de cada cidade mesmo se mais velha) | `fetched_at` |
+| `cron_run_stats` | 14 dias | `completed_at` |
+
+Cada tabela é particionada em arquivos por data (ou por mês, no caso de `cron_run_stats`) no B2 — como o volume de cada rodada pode ultrapassar o teto de linhas por execução, o mesmo arquivo do dia pode ser escrito em mais de uma rodada; a escrita sempre lê o arquivo existente e faz merge antes de regravar (nunca sobrescreve direto), evitando perder o que já tinha sido arquivado em rodadas anteriores. Arquivos com mais de 1 ano no B2 são apagados automaticamente pela mesma rotina.
+
+**Retenção em dois níveis do `merge_cache`**: o bbox nacional (~167 mil células a cada execução) inclui muita grade que nunca é lida por nenhum bairro real — só as células perto de um bairro (`merge_cache_cells`, ver acima) importam de fato pro cálculo de `rain_72h`/`rain_peak_3h`. Separar a retenção (4 dias perto, 1 dia longe) mantém o histórico útil sem pagar o custo de espaço da grade inteira.
+
+## Manutenção manual de espaço
+
+O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` documenta a rotina rodada quando o uso se aproxima do limite: medir tamanho por tabela, rodar o arquivamento acima, `DELETE` do que sobrar fora da janela de retenção, e `VACUUM FULL` nas tabelas de maior churn (`merge_cache`, `risk_scores`, `weather_cache`). `VACUUM` comum só marca espaço como reutilizável para os próximos inserts — não encolhe o arquivo em disco; só `VACUUM FULL` faz isso de verdade (com custo de um lock exclusivo na tabela durante a operação). Uma função RPC (`get_db_size()`, migração 035) expõe o tamanho atual por tabela via REST, consultada diariamente pela Action `monitor-database.yml` (ver [Architecture](Architecture)).
+
+## Migrações (001 a 035)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -142,3 +170,7 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 | 028 | `028_reports_owner_read.sql` | Policy `reports_owner_read` — dono vê os próprios relatos mesmo expirados/resolvidos (`/perfil`) |
 | 029 | `029_fix_report_reactions_rls.sql` | Remove a policy `reactions_public_read` de `report_reactions` — corrige achado crítico de segurança (ver [Security](Security)) |
 | 030 | `030_suggestions_ip_hash.sql` | Coluna `ip_hash` + índice em `user_suggestions` — habilita rate limit por IP |
+| 031 | `031_suggestions_status_values.sql` | Renomeia os valores de `status` em `user_suggestions` (open/reviewing/closed → open/in_review/resolved) pra bater com a página `/sugestoes` |
+| 032 | `032_remove_raw_geometry.sql` | Remove a coluna `geometry` (resolução plena) de `neighborhoods` — mesmo raciocínio da 024, nunca lida pelo app |
+| 034 | `034_merge_cache_retention.sql` | Tabela `merge_cache_cells` + coluna `is_near_neighborhood` em `merge_cache` — base da retenção em 2 níveis do arquivamento |
+| 035 | `035_db_size_function.sql` | Função `get_db_size()` (`security definer`, `grant execute` pra `anon`) — tamanho do banco por tabela via REST, usada pelo monitoramento diário |

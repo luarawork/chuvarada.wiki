@@ -12,6 +12,10 @@ Toda mudança visual ou de comportamento no app é verificada ao vivo num navega
 
 Mudanças em query (novos índices, reescrita de `JOIN`, etc.) são verificadas com `EXPLAIN ANALYZE` direto no Postgres de produção antes e depois da mudança, comparando `Seq Scan` vs `Index Scan`, tempo de execução e buffer hits. Foi assim que a troca de `latest_risk_scores` (view) por `LEFT JOIN LATERAL` no endpoint de viewport foi validada (~28x mais rápido, mesmo índice, mesmo dado) — ver [Architecture](Architecture).
 
+## Verificação de mudanças de SQL/migração
+
+Mudanças em comportamento de `UPSERT`/`ON CONFLICT` (ex: a cláusula condicional do `merge_cache`, ver [Architecture](Architecture)) são testadas ao vivo contra produção antes de entrar no pipeline real: uma célula descartável fora do bbox nacional é inserida, atualizada com o mesmo valor (esperando 0 linhas afetadas) e com valor diferente (esperando 1 linha afetada), depois removida — confirma o comportamento exato do Postgres pro caso em questão em vez de assumir pela leitura da query.
+
 ## Verificação de segurança
 
 Achados de segurança (ver [Security](Security)) foram confirmados **ao vivo contra a REST API real do Supabase** com a anon key pública, não só por leitura de código: criar um registro de teste, consultar com a anon key, confirmar que a policy de RLS se comporta como esperado (ou não). Testes de escrita/exclusão usaram dados de teste criados e removidos na mesma sessão — nenhum dado real de usuário foi tocado.

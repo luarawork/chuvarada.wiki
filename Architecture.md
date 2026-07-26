@@ -27,6 +27,7 @@ flowchart TB
         ScoresJob["update_scores<br/>(hourly, needs: update_merge)"]
         WeatherJob["update_weather<br/>(30min, desacoplado)"]
         ArchiveJob["archive<br/>(diário)"]
+        MonitorJob["monitor-database<br/>(diário)"]
     end
 
     subgraph External["Fontes externas"]
@@ -46,12 +47,14 @@ flowchart TB
 
     MergeJob --> MergeSrc
     MergeJob -- grava --> Tables
+    MergeJob -. chuva intensa: POST /api/cron/scores/emergency .-> API
     ScoresJob -- lê cache, calcula score --> Tables
     WeatherJob --> OpenMeteo
     WeatherJob -.fallback.-> WeatherAPI
     WeatherJob -- grava --> Tables
-    ArchiveJob -- move risco >48h --> B2
+    ArchiveJob -- risk_scores, merge_cache,<br/>weather_cache, cron_run_stats --> B2
     API -- lê histórico antigo --> B2
+    MonitorJob -- get_db_size() --> Tables
 
     MergeJob -. lock merge_cache_write .- Locks
     ScoresJob -. lock cron_running .- Locks
@@ -62,9 +65,10 @@ flowchart TB
 Duas formas distintas de falar com o Supabase, escolhidas por caso de uso:
 
 - **`supabase-js` (client REST, respeita RLS)** — leituras públicas simples do navegador: mapa, busca de cidade, listagem de relatos ativos.
-- **Pool `pg` direto (`lib/db.ts`, bypassa RLS)** — tudo que precisa de escrita em lote ou lógica que não deveria ficar exposta via REST: os 2 cronos, upload de bairros/municípios, e as rotas de relato/sugestão (que fazem sua própria validação de dono/rate-limit em vez de depender só de RLS). Não há `SUPABASE_SERVICE_ROLE_KEY` configurada — o pool usa a connection string direta do Postgres.
+- **Pool `pg` direto (`lib/db.ts`, bypassa RLS)** — tudo que precisa de escrita em lote ou lógica que não deveria ficar exposta via REST: os cronos, upload de bairros/municípios, e as rotas de relato/sugestão (que fazem sua própria validação de dono/rate-limit em vez de depender só de RLS). Usa a connection string direta do Postgres, não o client REST.
+- **`supabase-js` com `SUPABASE_SERVICE_KEY` (client admin, bypassa RLS via REST)** — usado só pelos endpoints internos de `/sugestoes` (`/api/suggestions/all`, `/api/suggestions/[id]`), que precisam ler/atualizar sugestões de qualquer usuário — a RLS de `user_suggestions` restringe cada um às próprias (ver [Security](Security)).
 
-## Fluxo do cron (3 GitHub Actions)
+## Fluxo do cron (4 GitHub Actions)
 
 O cron de risco foi dividido em 2 partes independentes depois que rodar busca de clima + cálculo de score no mesmo ciclo causou rate-limit em cascata no Open-Meteo sempre que o cache expirava nacionalmente de uma vez:
 
@@ -72,9 +76,20 @@ O cron de risco foi dividido em 2 partes independentes depois que rodar busca de
    - `update_merge`: roda `scripts/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
    - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que recalcula `risk_scores` pra todos os bairros a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
 2. **`weather-update.yml`** (a cada 30min) — chama `GET /api/cron/weather`, que atualiza `weather_cache` aos poucos, em lotes pequenos, desacoplado do cron de scores de propósito.
-3. **`archive-history.yml`** (diário) — move `risk_scores` com mais de 48h pro Backblaze B2 (`scripts/archive_to_b2.ts`), comprimido e particionado por data/estado.
+3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Também apaga do B2 arquivos com mais de 1 ano.
+4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
 
 Ver [Stack](Stack) e `scripts/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/update` (cron único original, um só ciclo fazendo tudo) existe ainda no código como fallback manual depreciado, não faz parte do fluxo de produção.
+
+### Recálculo imediato em chuva intensa
+
+`fetch_merge_cptec.py` (job `update_merge`) verifica, célula por célula, se `rain_72h > 100mm` ou `rain_peak_3h > 30mm` antes de terminar. Se achar alguma, chama `POST /api/cron/scores/emergency` com as células afetadas — o endpoint acha os bairros perto dessas células (mesma fórmula de snap pra grade nativa do MERGE usada em `merge_cache_cells`) e recalcula só eles, na hora, sem esperar `update_scores` rodar no próximo ciclo horário. Reaproveita a mesma função `scoreCity` do Cron A (`lib/riskScoring.ts`), só escopada a um subconjunto de bairros em vez da base nacional inteira.
+
+### Retenção em dois níveis + UPSERT condicional no `merge_cache`
+
+O bbox nacional gera ~167 mil células por execução, mas só uma fração fica perto de algum bairro real (marcadas em `merge_cache_cells`, ver [Database](Database)) — só essas de fato entram no cálculo de `rain_72h`/`rain_peak_3h` de um bairro. `archive_to_b2.ts` usa essa marcação pra reter células próximas por 4 dias e células distantes por só 1, em vez de uma janela única pra tudo.
+
+Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha quando algum valor muda de verdade (`WHERE merge_cache.rain_72h IS DISTINCT FROM excluded.rain_72h OR ...`) — como o cron roda de hora em hora mas o produto MERGE DAILY só publica 1x/dia, a maioria das ~167 mil células teria o mesmo valor de uma hora pra outra; sem essa condição, o Postgres gerava uma tupla morta por célula a cada execução, e o autovacuum nem sempre dava conta do ritmo num plano de recursos limitados — foi a principal causa de o banco encher mais rápido do que o esperado mesmo com a retenção correta.
 
 ### Proteção contra execução concorrente
 

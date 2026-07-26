@@ -47,6 +47,10 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 - Modal compartilhado (acessível de `/perfil` e `/como-funciona`) pra enviar sugestão categorizada: bug, funcionalidade, dado ou cobertura geográfica, com e-mail de contato opcional.
 
+## `/sugestoes` (interna, protegida por senha)
+
+- Página administrativa — não faz parte da navegação pública do app — pra ver e triar todas as sugestões enviadas por todos os usuários, atualizar status (aberta/em análise/resolvida) e remover. Pede senha (`ADMIN_PASSWORD`) antes de mostrar qualquer dado — ver [Security](Security).
+
 ## `/analise`
 
 - Comparação entre os relatos da comunidade e o que o modelo calculou pro mesmo local/período — a forma mais direta de ver se o modelo está acertando na prática, não só em teste sintético.

@@ -32,10 +32,11 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 - Supabase (Postgres gerenciado + Auth + Realtime + RLS)
 - Acesso server-side via pool `pg` direto (não o client REST do Supabase) — mais controle de performance em operações em lote (upload de bairros, cron).
-- 3 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `scripts/SETUP_ACTIONS.md` pra configuração):
+- 4 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `scripts/SETUP_ACTIONS.md` pra configuração):
   - `merge-and-scores-update.yml` (a cada hora) — 2 jobs sequenciais via `needs`: `update_merge` roda o MERGE/CPTEC, `update_scores` só começa depois que ele termina. A ordem por `needs` (não por horário) corrige uma race condition real descoberta em produção: rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
   - `weather-update.yml` (a cada 30min) — mantém `weather_cache` atualizado aos poucos, desacoplado do cron de scores de propósito (rodar os dois juntos fazia a base inteira precisar de clima fresco de uma vez sempre que o cache expirava nacionalmente, disparando rate-limit em cascata no Open-Meteo).
-  - `archive-history.yml` (diário) — move `risk_scores` com mais de 48h pro Backblaze B2.
+  - `archive-history.yml` (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2, cada um com sua própria janela de retenção (ver [Database](Database)).
+  - `monitor-database.yml` (diário) — verifica o tamanho do banco via `get_db_size()` e falha o job (gera notificação do GitHub) se passar de 480MB, 96% do limite gratuito de 500MB.
 - `system_locks` previne execução concorrente: chave `merge_cache_write` (max 30min) durante `fetch_merge_cptec.py`, chave `cron_running` (max 15min) durante o cron de scores.
 
 ## Precipitação (fontes em ordem de prioridade)
@@ -68,6 +69,6 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 ## Deploy
 
+- **Em produção**: [chuvarada.vercel.app](https://chuvarada.vercel.app).
 - **Cron: decidido.** GitHub Actions é a única fonte de agendamento (ver acima) — os cron nativos de Vercel e Netlify que existiam no código foram removidos de propósito pra eliminar o risco de disparo duplicado (ver [Architecture](Architecture) e `docs/diagnostico_agendadores_cron.md`).
-- **Hospedagem: em aberto.** O app em si (Next.js) não tem nenhuma configuração específica de plataforma no repositório hoje — funciona em qualquer host que suporte Next.js (Vercel, Netlify, servidor próprio). GitHub Actions não depende de qual plataforma hospeda o app: só precisa de `APP_URL` apontando pra URL pública, seja ela qual for.
-- Antes do deploy, configurar os secrets da GitHub Action (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, mais os 4 do Backblaze B2 pro workflow de arquivamento) — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md). Sem eles, os workflows existem no código mas nunca disparam de fato.
+- Secrets da GitHub Action configurados (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, os 4 do Backblaze B2, `SUPABASE_URL`/`SUPABASE_ANON_KEY` do monitor de banco) — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md).

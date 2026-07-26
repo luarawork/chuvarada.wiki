@@ -51,5 +51,6 @@ Favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/n
 
 ## Links
 
+- App em produção: [chuvarada.vercel.app](https://chuvarada.vercel.app)
 - Repositório: [github.com/luarawork/chuvarada](https://github.com/luarawork/chuvarada)
 - Documentação completa: [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md)
