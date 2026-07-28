@@ -33,6 +33,19 @@ Eventos de alagamento reais que foram cruzados com os scores calculados pelo Chu
 | jul/2026 | Municípios do Piauí | PI | Municípios registram chuvas acima de 100mm | Monitorado | Registrado ⚠️ | [cidadeverde.com](https://cidadeverde.com/cidades/459359/municipios-do-piaui-registram-chuvas-acima-de-100mm-orgaos-monitoram-alagamento) |
 | jul/2026 | Rio Grande do Sul | RS | Frente fria com chuva uniforme — ~95% dos bairros gaúchos em atenção/crítico | Atenção/Crítico (padrão frontal) | Consistente ✅ | — |
 
+### Evento a investigar — Natal, jul/2026 (manhã)
+
+**Observação:** Às ~10h43 (horário local), o mapa mostrava Natal majoritariamente em vermelho/amarelo (atenção/crítico). Relato presencial indica que a cidade não apresentava alagamentos visíveis naquele momento.
+
+**Possíveis causas:**
+- `rain_72h` ainda elevado de chuvas dos dias anteriores, mas risco real já havia passado (lag natural do modelo)
+- Modelo superestimou o risco (falso positivo)
+- Alagamentos ocorreram em áreas não observadas
+
+**Status:** pendente de investigação cruzando os scores do momento com registros da Defesa Civil e relatos de usuários.
+
+**Por que isso importa:** é exatamente o tipo de dado que fundamentará a calibração regional dos pesos futuramente (ver `lib/scoreConfig.ts`), especialmente para distinguir risco real de risco residual pós-chuva.
+
 ---
 
 ## Fontes de dados do modelo
