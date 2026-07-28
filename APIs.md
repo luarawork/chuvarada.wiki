@@ -38,6 +38,7 @@ Fora de `app/api/`: `get_db_size()` é uma função RPC do próprio Postgres (`s
 | Open-Meteo (clima secundário) | ✅ Ativo — camada 1 |
 | WeatherAPI.com | ✅ Ativo — camada 2 (fallback de emergência) |
 | CPTEC/maré | 🔴 **Inativo** — fallback neutro (0,5) |
+| WorldTides (maré, fallback pro CPTEC) | 🟡 **Pendente** — estrutura pronta (`lib/worldtides.ts`), aguardando chave |
 | INMET (API horária) | ⛔ Não integrado — token necessário |
 | ANA/BHO, IBGE, NASA SRTM | ✅ Ativo — base geográfica de todo o país |
 
@@ -96,6 +97,17 @@ Variáveis fornecidas: `rain_72h` (soma dos últimos 3 arquivos DAILY), `rain_pe
 - Municípios a mais de 80km de qualquer estação ficam sem `tide_code` — decisão deliberada, distinta da falta de dado por fonte fora do ar.
 
 Impacto no modelo: a variável de maré (peso 8%) fica sempre em 0,5. A regra automática 2 (maré alta + chuva costeira) nunca dispara enquanto o CPTEC estiver inativo.
+
+## WorldTides — maré (fallback preparado, pendente de chave)
+
+**Status: PENDENTE** (estrutura pronta, aguardando `WORLDTIDES_API_KEY`)
+
+Pesquisadas 7 fontes alternativas pro CPTEC (FEMAR, DHN/Marinha via acesso alternativo, Copernicus Marine Service, HYCOM, OSU TPXO, NOAA — só EUA, descartada de saída — e WorldTides). WorldTides venceu: cobre o Brasil inteiro por interpolação harmônica (não depende de uma lista fixa de estações, ao contrário do CPTEC), tem API REST documentada e self-service, e o custo real é baixo — maré é previsão astronômica, não precisa refresh diário, então as ~22 cidades costeiras do projeto consomem só ~44-88 créditos/**semana**, dentro do plano mais barato (~$4,99/mês, 20.000 créditos). Copernicus e HYCOM foram descartados apesar de boa cobertura/cadência — os dois filtram ou não modelam o sinal de maré em si (servem pra mesoescala/correntes, não maré). DHN/Marinha (a fonte original) segue confirmadamente fora do ar.
+
+- Endpoint: `https://www.worldtides.info/api/v3`, autenticação via query param `key`
+- `heights=` (série de altura em metros) + `datums=` (referências MLLW/MHHW pra normalizar a altura numa escala 0-1 comparável entre portos) — 1 crédito cada por chamada de 7 dias
+- Localização por `lat`/`lon` direto, sem precisar de um código de estação fixo
+- **O que já existe no código**: `lib/worldtides.ts` (interfaces + `normalizeTideHeight()` + stub de `getCurrentTideLevel()` que lança erro até a chave existir) e `getTideLevel()` em `lib/cptec.ts` (ordem de fallback CPTEC → WorldTides → neutro). **Nenhum cron usa isso ainda** — só passa a valer quando alguém trocar as chamadas de `getCurrentTideLevel`/`getTideLevelCacheOnly` nos crons por `getTideLevel()`, depois que a chave estiver configurada e a chamada real implementada.
 
 ## ANA / BHO — hidrografia nacional
 
