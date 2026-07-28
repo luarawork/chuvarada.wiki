@@ -35,7 +35,7 @@ Independente do score, o bairro entra diretamente em crítico se:
 
 1. `rain_1h > 50mm` — chuva extrema na última hora.
 2. `tide_level > 0,8` **e** `rain_3h > 20mm` **e** bairro costeiro **e** município com `tide_code` **e** dado de maré com menos de 26h de idade.
-3. `rain_72h > 100mm` **e** `rain_1h > 0` — solo saturado recebendo qualquer chuva nova.
+3. `rain_72h > 100mm` **e** `rain_1h > 1mm` — solo saturado recebendo chuva nova (limiar acima de 0 pra não disparar com ruído de sensor/arredondamento).
 
 ### Guarda de recência da regra 2
 
