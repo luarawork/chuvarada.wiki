@@ -17,9 +17,9 @@ O Chuvarada cruza dados públicos de clima, terreno, hidrografia e maré para es
 | Bairros/distritos | 28.483 |
 | Com score calculado | 5.570 de 5.570 (100%) |
 | Atualização | A cada hora |
-| Municípios com `data_level` full | 3 (Salvador, Recife, Natal) |
-| Municípios com `data_level` partial | 167 |
-| Municípios com `data_level` minimal | 5.400 |
+| Municípios com `data_level` full | 10 (Recife + 8 municípios de Sergipe, incluindo Aracaju) |
+| Municípios com `data_level` partial | 870 |
+| Municípios com `data_level` minimal | 4.690 |
 
 Ver [Cobertura](Cobertura) para o detalhamento por estado e por nível de dado.
 

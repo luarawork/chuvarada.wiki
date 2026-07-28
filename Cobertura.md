@@ -39,35 +39,39 @@ Estado atual da cobertura geográfica e de dados do Chuvarada — cobertura naci
 
 ## O que cada nível de dado (`data_level`) significa
 
-| Nível | Cidades | O que tem |
+Critério recalculado em 28/07/2026 — a versão anterior (hardcoded pras 3 primeiras cidades da expansão inicial) não refletia mais o quanto do pipeline (`terrain_slope` via SRTM, `hydro_proximity` via BHO) já está de fato populado nacionalmente, deixando praticamente todo o país em `minimal` mesmo onde o dado real já era bom.
+
+| Nível | Cidades | Critério |
 |---|---:|---|
-| `full` | 3 | Salvador (BA), Recife (PE), Natal (RN) — bairro real do IBGE + hidrografia municipal própria, combinada com a BHO nacional |
-| `partial` | 167 | Hidrografia local/regional real e **integrada** (Aracaju + os 71 municípios de Sergipe com SERhidro), sem o refinamento completo das 3 `full`. Inclui 5 municípios costeiros do Norte (Macapá e Calçoene/AP, Afuá/Bragança/Soure/PA) que casaram bairro real + litoral no critério automático |
-| `minimal` | 5.400 | Bairro/distrito do Censo 2022 + terreno (SRTM) + hidrografia nacional (BHO) — sem nenhum refinamento local |
+| `full` | 10 | Hidrografia local processada (não só BHO nacional) **e** `terrain_slope` real em >95% dos bairros **e** >80% dos bairros com nome real (`name_source='bairro'`, não distrito) |
+| `partial` | 870 | `hydro_proximity` médio >0,70 **e** `terrain_slope` real em >90% dos bairros **e** >50% com nome real de bairro — **ou** cidade costeira com `tide_code` cadastrado e `terrain_slope` real em >90% |
+| `minimal` | 4.690 | Resto — ainda com score calculado normalmente, só sem o refinamento acima |
 
-`minimal` não significa "sem dado" — todo bairro em qualquer nível tem score calculado normalmente. A diferença é a precisão da hidrografia e, em alguns casos, se a unidade geográfica é um bairro urbano de verdade ou uma aproximação por distrito administrativo (ver abaixo).
+`minimal` não significa "sem dado" — todo bairro em qualquer nível tem score calculado normalmente. A diferença é a precisão da hidrografia/terreno e, em alguns casos, se a unidade geográfica é um bairro urbano de verdade ou uma aproximação por distrito administrativo (ver abaixo).
 
-### `partial` por estado
+### `full` — as 10 cidades
 
-| Estado | Municípios | Exemplos |
-|---|---:|---|
-| SE | 75 | Aracaju + 71 municípios com SERhidro integrada + 3 outros costeiros |
-| SC | 18 | Florianópolis, Itajaí, Joinville, Balneário Camboriú... |
-| RS | 13 | Porto Alegre, Rio Grande, Guaíba, Viamão... |
-| RJ | 11 | Rio de Janeiro, Niterói, Angra dos Reis, Macaé... |
-| SP | 11 | Santos, Guarujá, São Vicente, Ubatuba... |
-| CE | 7 | Fortaleza, Caucaia, Aracati, Itapipoca... |
-| PE | 7 | Olinda, Jaboatão dos Guararapes, Igarassu, Cabo de Santo Agostinho, Paulista, Ipojuca, Itapissuma |
-| ES | 6 | Vitória, Vila Velha, Serra, Guarapari, Linhares, Aracruz |
-| BA | 3 | Ilhéus, Lauro de Freitas, Uruçuca |
-| PB | 3 | João Pessoa, Cabedelo, Santa Rita |
-| PI | 3 | Parnaíba, Luís Correia, Ilha Grande |
-| AL | 2 | Maceió, Barra de São Miguel |
-| MA | 1 | São José de Ribamar |
-| PR | 1 | Paranaguá |
-| RN | 1 | Parnamirim |
+Recife (PE) e 8 municípios de Sergipe (Aracaju, Barra dos Coqueiros, Boquim, Estância, Itabaiana, Lagarto, Nossa Senhora da Glória, São Cristóvão, Tobias Barreto) — os únicos com hidrografia local processada (`process_hydro_recife.py`/`process_hydro_sergipe.py`) que também batem os limiares de terreno/nome de bairro. Salvador e Natal, que estavam em `full` no critério antigo, não têm hidrografia local processada (só BHO nacional) — caem em `partial` ou `minimal` conforme os outros critérios.
 
-O critério foi revisado: o critério antigo de `partial` exigia cidade costeira **e** shapefile de bairro real ao mesmo tempo, deixando de fora todo o estado de Sergipe fora de Aracaju (que tem hidrografia SERhidro integrada via `max()` com a BHO, não só a capital). Teresina (PI) também tinha sido promovida numa primeira passada por ter 100% dos bairros com nome real — **revertido**: essa tentativa de shapefile municipal específico foi bloqueada por WAF/JS (ver [APIs](APIs)), então o nome real de Teresina vem do Censo 2022 puro, mesma categoria dos 384 municípios abaixo, não de processamento local dedicado.
+### `partial` por estado (novo critério)
+
+| Estado | Municípios | Estado | Municípios |
+|---|---:|---|---:|
+| RS | 128 | PI | 26 |
+| SC | 121 | PA | 25 |
+| CE | 91 | MA | 23 |
+| SP | 57 | RN | 22 |
+| MG | 55 | PB | 19 |
+| PE | 43 | RO | 18 |
+| MT | 42 | AL | 17 |
+| AM | 41 | MS | 17 |
+| PR | 40 | ES | 17 |
+| RJ | 34 | BA | 13 |
+| — | — | AC | 8 |
+| — | — | SE | 7 |
+| — | — | AP | 3 |
+| — | — | GO | 2 |
+| — | — | RR | 1 |
 
 **Nota importante sobre granularidade natural do Censo**: uma varredura por "≥80% dos bairros com nome real" (sem olhar hidrografia) encontra **384 municípios** hoje classificados como `minimal`, espalhados por quase todo o país. Isso NÃO significa processamento local dedicado — reflete que o Censo 2022 do IBGE já vem com nome de bairro real na maioria dos municípios brasileiros (a exceção documentada é justamente São Paulo/Campinas/Sorocaba, que só têm distrito). Esses 384 foram mantidos em `minimal` porque a granularidade de bairro por si só não justifica upgrade — o critério é qualidade dos dados de risco (hidrografia local, maré), não nomenclatura. Ver [Database](Database).
 
