@@ -27,6 +27,12 @@ Ver [Cobertura](Cobertura) para o detalhamento por estado e por nível de dado.
 
 Favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/negação de outros usuários), sugestões, comparação relatos-vs-modelo, PWA instalável — ver [Features](Features) pra lista completa. Pra como as peças se encaixam por trás (fluxo de dados, cron, rate limiting), ver [Architecture](Architecture).
 
+A atualização a cada hora é 100% automatizada por 4 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
+
+## O que ainda falta
+
+Notificações push (schema pronto, envio ainda não implementado), suíte de testes automatizados (hoje a verificação é manual) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
+
 ## Limitações conhecidas
 
 - **Maré**: CPTEC fora do ar — fallback neutro (0,5) em todo o país, independente de o município ter `tide_code` cadastrado ou não.

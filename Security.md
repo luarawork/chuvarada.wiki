@@ -26,6 +26,10 @@ A página interna `/sugestoes` (lista todas as sugestões de todos os usuários 
 - A senha em si fica em `sessionStorage` no navegador (não um simples booleano "autenticado") pra poder ser reenviada em cada requisição subsequente — some ao fechar a aba.
 - Esses endpoints usam o client admin (`SUPABASE_SERVICE_KEY`) pra ler/atualizar sugestões de qualquer usuário, já que a RLS de `user_suggestions` restringe cada um às próprias (ver [Database](Database)) — a senha é o que protege esse bypass de RLS, não uma camada opcional.
 
+## Autenticação de `/analise`
+
+Mesmo padrão de `/sugestoes` acima (`ADMIN_PASSWORD`, `verifyAdminPassword`, senha em `sessionStorage`), mas com um recorte diferente: `/analise` **não é uma página administrativa** — é a comparação relatos-vs-modelo, um recurso do produto (ver [Features](Features)). A senha protege só o carregamento da própria página (`POST /api/analise/verify-password`); os endpoints de dado que ela consome (`/api/history`, `/api/reports`, `/api/analise/metrics`, `/api/analise/active-users`) continuam **sem exigir a senha**, porque são compartilhados com partes públicas do app (ex: `/api/reports` também alimenta os pins de relato no mapa) — gateá-los quebraria essas outras features. Ou seja: a senha impede o acesso casual à página em si, mas não é uma barreira de API completa como em `/sugestoes`.
+
 ## Rate limiting
 
 - **Relatos/reações/sugestões anônimos**: limitados por IP (`lib/reportRateLimit.ts`), usando o **último** IP da cadeia `X-Forwarded-For` (o mais próximo do proxy confiável da plataforma de deploy, não o primeiro — que o cliente pode forjar livremente).

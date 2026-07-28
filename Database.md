@@ -112,9 +112,7 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 
 ## Retenção do histórico
 
-- Últimas 24h: granularidade horária (bruta).
-- 2 semanas: agregado por hora.
-- Além disso: agregado por dia (via `pg_cron`).
+O downsampling original via `pg_cron` (migração 004: horária → agregado por hora após 2 semanas → agregado por dia depois disso) foi **desativado na migração 025** — superado pelo arquivamento pro Backblaze B2 (ver abaixo), que cobre o mesmo objetivo (não deixar `risk_scores` crescer sem limite) sem downsampling: o dado granular vai pro B2 intacto em vez de virar agregado no próprio Postgres. Manter os dois ativos ao mesmo tempo era trabalho sobreposto e conflitante.
 
 ## Arquivamento pro Backblaze B2
 

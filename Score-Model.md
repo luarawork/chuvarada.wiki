@@ -13,6 +13,10 @@
 
 A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação linear em dois trechos usando o ponto médio como referência de 0,5, não uma reta única até o máximo. Dá mais sensibilidade na faixa "moderada" da variável.
 
+## Pesos regionais
+
+`lib/scoreConfig.ts` mapeia cada estado pra uma de 5 regiões (`nordeste`, `sul`, `sudeste`, `centro-oeste`, `norte`, via `REGION_BY_STATE`) e associa um conjunto de pesos por região (`SCORE_WEIGHTS_BY_REGION`). `calculateScore()` recebe o estado do bairro e busca o peso da região correspondente — a tabela acima já é o valor efetivo pra todas as 5 regiões hoje, porque os pesos ainda **são idênticos entre elas**. A estrutura existe pra permitir calibração diferenciada (ex: `rain_72h` com peso maior no Sul, onde a chuva frontal tende a acumular mais do que a convectiva do Nordeste) sem precisar mexer no motor de cálculo quando isso for decidido — só ajustar os valores em `SCORE_WEIGHTS_BY_REGION`. Calibrar os pesos de verdade por região exige um meteorologista/hidrólogo revisando o comportamento de cada regime de chuva, não é algo decidido só olhando o código (ver [Roadmap](Roadmap)).
+
 ## Por que rain_peak_3h em vez de rain_intensity
 
 `rain_intensity` capturava só o valor no instante exato em que o cron rodava. Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron. `rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco. Implementado depois de observar esse padrão em produção.
@@ -72,7 +76,7 @@ Teste sintético: `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0,3, 
 - `rain_peak_3h`/`rain_72h` são estimativas de modelo numérico (satélite + pluviômetro combinados via MERGE), não medição física por pluviômetro em cada bairro.
 - Eventos convectivos muito localizados podem ser subestimados pela grade de ~10km do MERGE — no caso de Natal o MERGE capturou bem, mas isso não garante captura de todo evento sub-grade.
 - A validação histórica (`historical_events`) existe (55 eventos importados) mas não tem granularidade por bairro suficiente pra uma validação estatística sistemática — os casos acima são validação qualitativa pontual, não backtesting em escala.
-- O mesmo conjunto de pesos serve tanto pra chuva convectiva (padrão do Nordeste) quanto pra chuva frontal (padrão do Sul) — ainda não há diferenciação regional no modelo.
+- A estrutura de pesos por região existe (`lib/scoreConfig.ts`, ver acima), mas os valores ainda são idênticos entre elas — na prática, o mesmo conjunto de pesos ainda serve tanto pra chuva convectiva (padrão do Nordeste) quanto pra chuva frontal (padrão do Sul), até a calibração de fato acontecer.
 
 ### Por tipo de evento
 - Cheias sazonais de rio (Pantanal, Amazônia): o modelo não foi projetado pra esse padrão — a cheia chega meses depois da chuva que a causou, não é capturável pela arquitetura atual.

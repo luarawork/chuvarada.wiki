@@ -81,6 +81,10 @@ O cron de risco foi dividido em 2 partes independentes depois que rodar busca de
 
 Ver [Stack](Stack) e `scripts/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/update` (cron único original, um só ciclo fazendo tudo) existe ainda no código como fallback manual depreciado, não faz parte do fluxo de produção.
 
+### Jitter do agendamento do GitHub Actions
+
+O agendamento por `cron:` do GitHub Actions não é exato — confirmado ao vivo comparando os `created_at` reais de execuções consecutivas do `merge-and-scores-update.yml`: em vez de rodar certinho de hora em hora, o intervalo real entre execuções varia, às vezes passando de 1h30–2h. Isso é uma característica conhecida da plataforma (não um bug do projeto) — o GitHub prioriza/atrasa disparos de `schedule` sob carga, mais perceptível em repositórios com menor atividade. Na prática, isso significa que o CityHeader (que mostra o `calculated_at` real do score mais recente, não um relógio fixo de "1x/hora") pode legitimamente mostrar "atualizado há 1-2h" mesmo com tudo funcionando corretamente.
+
 ### Recálculo imediato em chuva intensa
 
 `fetch_merge_cptec.py` (job `update_merge`) verifica, célula por célula, se `rain_72h > 100mm` ou `rain_peak_3h > 30mm` antes de terminar. Se achar alguma, chama `POST /api/cron/scores/emergency` com as células afetadas — o endpoint acha os bairros perto dessas células (mesma fórmula de snap pra grade nativa do MERGE usada em `merge_cache_cells`) e recalcula só eles, na hora, sem esperar `update_scores` rodar no próximo ciclo horário. Reaproveita a mesma função `scoreCity` do Cron A (`lib/riskScoring.ts`), só escopada a um subconjunto de bairros em vez da base nacional inteira.
@@ -97,6 +101,10 @@ Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha qua
 
 - `merge_cache_write` (máx. 30min): protege a escrita do `fetch_merge_cptec.py` — se o cron de scores rodasse no meio dessa escrita, leria célula parcialmente atualizada.
 - `cron_running` (máx. 15min): evita 2 disparos simultâneos do cron de scores (ex: disparo manual de teste enquanto o agendado já está no meio do ciclo).
+
+## Pesos do modelo por região
+
+`calculateScore()` (`lib/score.ts`) recebe o estado do bairro e busca os pesos da região correspondente em `lib/scoreConfig.ts` (5 regiões: nordeste/sul/sudeste/centro-oeste/norte) em vez de usar uma constante fixa — estrutura pronta pra calibração regional futura, embora os valores ainda sejam idênticos entre regiões hoje. Ver [Score Model](Score-Model) pro detalhe completo.
 
 ## Camadas de fallback de clima
 

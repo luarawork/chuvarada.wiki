@@ -9,8 +9,9 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
   - **Município** (zoom 7–10): mesmos polígonos, mais opacos, com tooltip de nome/nível no hover.
   - **Bairro** (zoom ≥ 10): polígonos de bairro reais — clicar abre o painel de detalhe.
 - Cores por nível: verde (normal), amarelo (atenção), vermelho (crítico) — ver [Score Model](Score-Model) pros limiares.
-- Alternância de camada de mapa: "Modo Padrão" (Dark Matter, tema escuro do app) e "Modo Rua" (CartoDB Voyager, mais claro e com mais detalhe de rua) — útil na hora de marcar um relato com precisão.
+- Alternância de camada de mapa: "Modo Padrão" (Dark Matter, tema escuro do app) e "Modo Rua" (CartoDB Voyager, mais claro e com mais detalhe de rua) — útil na hora de marcar um relato com precisão. Entrar no modo de relato troca automaticamente pro Modo Rua (o tema escuro dificulta reconhecer ruas/referências pra marcar o local exato) e volta pro Modo Padrão ao sair — a menos que a pessoa já tenha trocado de camada manualmente durante o relato, caso em que a escolha dela é respeitada.
 - Atualização em tempo real via Supabase Realtime: bairros visíveis recalculados pelo cron aparecem com a cor nova sem precisar recarregar a página.
+- Sem controle de zoom (+/-) no mobile — a pinça já é nativa lá, e o controle só ocuparia espaço disputando canto com outros botões. Aparece normalmente no desktop.
 
 ## Painel de detalhe do bairro
 
@@ -26,8 +27,9 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 - Qualquer pessoa pode marcar um ponto de alagamento no mapa (modo relato, cursor crosshair), com gravidade leve/moderado/grave e descrição opcional.
 - Relatos existentes aparecem no mapa como pins e podem ser confirmados ou negados por outros usuários.
 - Relato guarda o score/nível do modelo no momento em que foi criado, pra permitir cruzamento posterior entre "o que a comunidade viu" e "o que o modelo calculou" — ver `/analise`.
+- Duração antes de expirar varia por gravidade: leve = 30min, moderado = 1h30, grave = 3h. Cada confirmação de outro usuário estende a expiração em +15min, até um teto de +2h — recompensa relatos validados pela comunidade sem deixar um relato "vivo" indefinidamente.
 - Relatos expiram automaticamente (job de limpeza no cron de scores); usuário autenticado pode marcar o próprio relato como resolvido.
-- Suporta relato anônimo (rate limit por IP, sem exigir login) e autenticado (aparece em "Meus relatos" no perfil).
+- Suporta relato anônimo (rate limit de 3/hora por IP, sem exigir login) e autenticado (10/hora, aparece em "Meus relatos" no perfil) — o limite mais alto de quem tem conta reflete a fricção extra de criar uma conta real, não ausência de limite.
 
 ## Favoritos
 
@@ -41,7 +43,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 ## `/perfil`
 
-- Favoritos, relatos feitos pelo próprio usuário (inclusive expirados/resolvidos) e um canal de sugestões.
+- Favoritos (cada um com o badge de risco atual do bairro, não só o nome), relatos feitos pelo próprio usuário (inclusive expirados/resolvidos) e um canal de sugestões.
 
 ## Sugestões
 
@@ -54,6 +56,11 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 ## `/analise`
 
 - Comparação entre os relatos da comunidade e o que o modelo calculou pro mesmo local/período — a forma mais direta de ver se o modelo está acertando na prática, não só em teste sintético.
+- Protegida por senha (`ADMIN_PASSWORD`) — ver [Security](Security) pro recorte exato de o que fica atrás da senha.
+- Filtros por Brasil inteiro, região (Norte/Nordeste/Sudeste/Sul/Centro-Oeste) ou estado individual, com intervalo de datas.
+- Cards de métrica clicáveis (Total de relatos, Divergências encontradas, Eventos críticos, Cobertura de dados) expandem um painel de detalhe na própria página — lista paginada de relatos, tabela de divergências ordenada por gravidade, episódios críticos agrupados por bairro com duração, e cobertura por estado. O card de Usuários ativos rola até a seção já existente em vez de duplicar.
+- Usuários mais ativos no período, com taxa de confirmação da comunidade.
+- Bairros com mais eventos críticos no período selecionado.
 
 ## `/como-funciona`
 
@@ -63,6 +70,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 - Instalável como app nativo (ícone na tela inicial, sem barra de navegador) em Android, iOS e desktop.
 - Service worker desabilitado em desenvolvimento, ativo em produção via `next-pwa`.
+- Notificações push: schema já existe (tabela `notifications`, ver [Database](Database)), mas UI e lógica de envio ainda não implementadas — ver [Roadmap](Roadmap).
 
 ## Transparência sobre limitações
 
