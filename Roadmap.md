@@ -6,8 +6,7 @@ O que falta, organizado por urgência. Reflete o estado real do projeto — iten
 
 - **Maré**: CPTEC/INPE segue inativo, sem alternativa estruturada encontrada até agora (webservice da Marinha descontinuado em 2018; PDF anual por estação tecnicamente parseável, mas as páginas de listagem do ano corrente retornam 403/WAF). Vale revisitar periodicamente se o CPTEC ou a Marinha mudarem a forma de publicar o dado.
 - **Renovação do plano Business da WeatherAPI.com** — decidir se renova (cota bem maior que o gratuito) ou se o app continua só com a cota gratuita da Open-Meteo + fallback gratuito da WeatherAPI como camada de emergência.
-- **Notificações push**: schema já existe (`notifications`), UI e lógica de envio não implementadas.
-- **Suíte de testes automatizados**: hoje a verificação é toda manual (ver [Testing](Testing)) — o maior ponto cego é regressão silenciosa em `lib/score.ts`/`lib/weather.ts` sem nenhum teste rodando em CI.
+- **Ampliar cobertura de testes automatizados**: `lib/score.ts`, `lib/reports.ts` e o alinhamento relatos-vs-modelo já têm testes (33 testes, ver [Testing](Testing)) — falta cobrir endpoints de API, componentes React e o fluxo do cron via CI.
 
 ## Médio/longo prazo
 

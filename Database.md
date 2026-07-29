@@ -63,8 +63,15 @@ A coluna `geometry` (resolução plena) foi removida na migração 024 — nunca
 ### user_favorites — bairros salvos por usuário
 `id`, `user_id` (`auth.users`), `neighborhood_id`
 
-### notifications — histórico de notificações push
-`id`, `user_id`, `neighborhood_id`, `level`, `message`, `sent_at`. Schema existe; UI e lógica de envio ainda não implementadas.
+### notifications — histórico de notificações push (schema legado, não usado)
+`id`, `user_id`, `neighborhood_id`, `level`, `message`, `sent_at`. Criada no schema inicial (migração 001) como histórico de notificações — nenhum código escreve ou lê essa tabela hoje. O envio de push implementado (ver `push_subscriptions` abaixo) não grava histórico, só dispara via Web Push API. Candidata a remoção ou a virar o histórico de fato num trabalho futuro — ver [Roadmap](Roadmap).
+
+### push_subscriptions — subscriptions de push por usuário (migração 036)
+`id`, `user_id` (`auth.users`), `endpoint` (unique), `p256dh`, `auth` (chaves de encriptação da subscription do browser), `neighborhood_ids` (uuid[], quais bairros favoritos notificar), `notify_on_attention`, `notify_on_critical` (booleans), `created_at`, `updated_at`
+
+- Índice GIN em `neighborhood_ids` — usado pela query `where neighborhood_ids @> array[$1]::uuid[]` em `/api/push/send` (ver [APIs](APIs)).
+- RLS: policy `push_sub_owner`, restringe cada usuário à própria subscription (`auth.uid() = user_id`).
+- `endpoint` único: um `upsert` (`on conflict (endpoint) do update`) evita duplicar a subscription do mesmo browser/dispositivo.
 
 ### historical_events — eventos históricos para validação do modelo
 `id`, `city_id`, `neighborhood_id` (sempre `null` hoje), `event_type`, `event_date`, `source`, `raw_data`, `created_at`. 55 eventos importados (precipitação extrema INMET, Salvador/Recife/Natal) — granularidade de cidade, não de bairro (o S2ID não tinha eventos de alagamento datados por bairro).
@@ -172,3 +179,4 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 | 032 | `032_remove_raw_geometry.sql` | Remove a coluna `geometry` (resolução plena) de `neighborhoods` — mesmo raciocínio da 024, nunca lida pelo app |
 | 034 | `034_merge_cache_retention.sql` | Tabela `merge_cache_cells` + coluna `is_near_neighborhood` em `merge_cache` — base da retenção em 2 níveis do arquivamento |
 | 035 | `035_db_size_function.sql` | Função `get_db_size()` (`security definer`, `grant execute` pra `anon`) — tamanho do banco por tabela via REST, usada pelo monitoramento diário |
+| 036 | `036_push_subscriptions.sql` | Tabela `push_subscriptions` + índice GIN em `neighborhood_ids` + RLS (`push_sub_owner`) |

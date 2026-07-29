@@ -19,6 +19,9 @@ Todos em `app/api/`. A maior parte da escrita/leitura privilegiada passa por poo
 | `POST /api/reports` | body (lat/lng/severity/description) | Opcional (`Authorization: Bearer <token>` do Supabase Auth, ou anônimo com rate limit por IP) | Cria um relato de alagamento |
 | `POST /api/reports/[id]/react` | body (`confirm`/`deny`) | Opcional (mesma regra acima) | Confirma ou nega um relato existente |
 | `POST /api/suggestions` | body (type/description/contact_email) | Opcional (mesma regra acima) | Envia sugestão (bug/funcionalidade/dado/cobertura) |
+| `POST /api/push/subscribe` | body (`subscription: {endpoint, keys:{p256dh,auth}}`, `neighborhoodIds` ≤200) | `Authorization: Bearer <token>` do Supabase Auth (obrigatório — subscription sempre atrelada a favoritos de um usuário) | Salva/atualiza a subscription de push do browser (`upsert` por `endpoint`) |
+| `DELETE /api/push/subscribe` | body (`endpoint`) | `Authorization: Bearer <token>` do Supabase Auth (obrigatório) | Remove a subscription do usuário autenticado |
+| `POST /api/push/send` | body (`neighborhoodId`, `level`, `neighborhoodName`, `cityName`) | `Authorization: Bearer <CRON_SECRET>` | Envia notificação push a quem tem esse bairro favoritado com `notify_on_attention`/`notify_on_critical` ativo; remove subscriptions que respondem HTTP 410 (expiradas/revogadas) |
 | `GET /api/suggestions/all` | — | `x-admin-password: <ADMIN_PASSWORD>` | Lista todas as sugestões de todos os usuários — usado pela página interna `/sugestoes` (ver [Features](Features) e [Security](Security)) |
 | `PATCH /api/suggestions/[id]` | body (`status`) | `x-admin-password: <ADMIN_PASSWORD>` | Atualiza o status de uma sugestão (open/in_review/resolved) |
 | `DELETE /api/suggestions/[id]` | — | `x-admin-password: <ADMIN_PASSWORD>` | Remove uma sugestão |
@@ -38,7 +41,7 @@ Fora de `app/api/`: `get_db_size()` é uma função RPC do próprio Postgres (`s
 | Open-Meteo (clima secundário) | ✅ Ativo — camada 1 |
 | WeatherAPI.com | ✅ Ativo — camada 2 (fallback de emergência) |
 | CPTEC/maré | 🔴 **Inativo** — fallback neutro (0,5) |
-| WorldTides (maré, fallback pro CPTEC) | 🟡 **Pendente** — estrutura pronta (`lib/worldtides.ts`), aguardando chave |
+| WorldTides (maré, fallback pro CPTEC) | 🟡 **Configurada parcialmente** — VAPID keys (notificações push) já na Vercel; ainda aguardando conta/chave da própria WorldTides |
 | INMET (API horária) | ⛔ Não integrado — token necessário |
 | ANA/BHO, IBGE, NASA SRTM | ✅ Ativo — base geográfica de todo o país |
 
@@ -101,6 +104,8 @@ Impacto no modelo: a variável de maré (peso 8%) fica sempre em 0,5. A regra au
 ## WorldTides — maré (fallback preparado, pendente de chave)
 
 **Status: PENDENTE** (estrutura pronta, aguardando `WORLDTIDES_API_KEY`)
+
+Nota: as VAPID keys — usadas pelas notificações push (`web-push`, ver [Features](Features) e [Stack](Stack)), não pela WorldTides — já foram configuradas na Vercel: `NEXT_PUBLIC_VAPID_PUBLIC_KEY` ✅, `VAPID_PRIVATE_KEY` ✅, `VAPID_EMAIL` ✅. Falta só a chave da WorldTides em si (`WORLDTIDES_API_KEY`), que depende de criar conta em worldtides.info (~$5/mês) — as duas integrações são independentes uma da outra.
 
 Pesquisadas 7 fontes alternativas pro CPTEC (FEMAR, DHN/Marinha via acesso alternativo, Copernicus Marine Service, HYCOM, OSU TPXO, NOAA — só EUA, descartada de saída — e WorldTides). WorldTides venceu: cobre o Brasil inteiro por interpolação harmônica (não depende de uma lista fixa de estações, ao contrário do CPTEC), tem API REST documentada e self-service, e o custo real é baixo — maré é previsão astronômica, não precisa refresh diário, então as ~22 cidades costeiras do projeto consomem só ~44-88 créditos/**semana**, dentro do plano mais barato (~$4,99/mês, 20.000 créditos). Copernicus e HYCOM foram descartados apesar de boa cobertura/cadência — os dois filtram ou não modelam o sinal de maré em si (servem pra mesoescala/correntes, não maré). DHN/Marinha (a fonte original) segue confirmadamente fora do ar.
 

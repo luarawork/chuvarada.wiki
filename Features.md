@@ -66,11 +66,20 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 - Explicação do modelo de risco em linguagem acessível, sem jargão técnico — pensada pro cidadão comum, não pra quem já leu esta Wiki.
 
+## Notificações push
+
+- Disponível para usuários autenticados com bairros favoritos.
+- Requer permissão do browser (prompt nativo) — ativado/desativado em `/perfil`.
+- Notifica quando um bairro favorito muda para atenção ou crítico.
+- Funciona mesmo com o app fechado, via service worker (`worker/index.js`).
+- Tecnologia: Web Push API + VAPID (ver [Stack](Stack) e [APIs](APIs)).
+- iOS: requer instalação como PWA (Add to Home Screen) — Safari não entrega push a sites abertos só no navegador.
+- Android: funciona no Chrome sem precisar instalar.
+
 ## PWA (Progressive Web App)
 
 - Instalável como app nativo (ícone na tela inicial, sem barra de navegador) em Android, iOS e desktop.
 - Service worker desabilitado em desenvolvimento, ativo em produção via `next-pwa`.
-- Notificações push: schema já existe (tabela `notifications`, ver [Database](Database)), mas UI e lógica de envio ainda não implementadas — ver [Roadmap](Roadmap).
 
 ## Transparência sobre limitações
 

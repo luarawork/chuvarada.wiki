@@ -68,6 +68,24 @@ Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback 
 
 Teste sintético: `rain_1h=40, rain_72h=80, rain_peak_3h=15, terrain_slope=0,3, hydro_proximity=0,8, tide_level=0,6` → score 0,743 → crítico ✅
 
+## Lógica de alinhamento relatos vs modelo (`lib/alignmentUtils.ts`)
+
+Usada em `/analise` pra comparar o nível calculado pelo modelo com a gravidade que a comunidade relatou pro mesmo local/período (ver [Features](Features)). Em vez de cálculo numérico (diferença entre 2 escalas deslocadas), usa mapeamento explícito por par categoria-a-categoria — cada uma das 9 combinações possíveis está escrita por extenso, mais fácil de auditar do que uma fórmula:
+
+| Modelo | Relato | Resultado |
+|---|---|---|
+| Normal | Leve | ⚠️ Diverge levemente |
+| Normal | Moderado | 🔴 Diverge |
+| Normal | Grave | 🔴 Diverge muito |
+| Atenção | Leve | 🔵 Modelo conservador |
+| Atenção | Moderado | ✅ Alinha |
+| Atenção | Grave | ⚠️ Diverge levemente |
+| Crítico | Leve | 🔵 Possível falso alarme |
+| Crítico | Moderado | 🔵 Modelo conservador |
+| Crítico | Grave | ✅ Alinha |
+
+**Correção aplicada**: a lógica anterior calculava a divergência por diferença numérica entre o nível do modelo e a gravidade do relato. Esse cálculo produzia um resultado não intuitivo pro par Crítico+Grave — o caso em que o modelo e a comunidade mais concordam — classificando-o como "Diverge levemente" em vez de "Alinha" (`diff = 3-2 = 1`, mesmo diff de outros pares que de fato divergem). O mapeamento explícito corrige isso: Crítico+Grave e Atenção+Moderado são os pares que alinham de verdade; os demais refletem o grau de divergência pretendido originalmente. Coberto por `tests/unit/alignment.test.ts` (ver [Testing](Testing)).
+
 ## Limitações honestas
 
 ### Estruturais

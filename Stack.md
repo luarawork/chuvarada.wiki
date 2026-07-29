@@ -10,6 +10,7 @@
 - Framer Motion — animações do painel de bairro, `AlertCard`, favoritos
 - Recharts — gráfico de histórico de score no painel
 - next-pwa — Progressive Web App (service worker desabilitado em dev)
+- `web-push` — notificações push via VAPID (ver seção própria abaixo e [Features](Features)/[APIs](APIs))
 
 ## Modos de visualização por zoom
 
@@ -53,6 +54,15 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 - Fallback neutro: `tide_level = 0,5` pra todo bairro costeiro, todo o país.
 - Cache (`tide_cache`) tenta renovar a cada 24h, mas o serviço não devolve dado real desde que foi confirmado fora do ar.
 - Alternativas investigadas: webservice estruturado da Marinha (descontinuado em 2018); PDF anual por estação da Marinha (tecnicamente parseável via `pdfplumber`, mas as páginas de listagem do ano corrente retornam 403/WAF).
+
+## Notificações push
+
+- `web-push` (server) + Web Push API nativa do browser (client) — sem provedor terceirizado (Firebase, OneSignal etc.), autenticação via VAPID.
+- `lib/webpush.ts`: `setVapidDetails()` uma vez no módulo, `sendPushNotification()` por subscription, `formatPushMessage()` monta título/corpo/URL de destino.
+- Service worker customizado em `worker/index.js` — o `next-pwa` (`customWorkerDir: "worker"`) detecta esse arquivo automaticamente, compila e injeta (`importScripts`) no `sw.js` gerado, sem precisar de configuração adicional de build.
+- `hooks/usePushNotifications.ts` no client: pede permissão do browser, converte a chave pública VAPID de base64url pra `Uint8Array` (`urlBase64ToUint8Array()` — necessário porque `PushManager.subscribe` exige `BufferSource`, não aceita string), e fala com `/api/push/subscribe`.
+- Chaves VAPID geradas uma vez, guardadas em `.env.local` (dev) e nas variáveis de ambiente da Vercel (produção): `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_EMAIL`.
+- iOS só entrega push a um PWA instalado (Add to Home Screen); Android/Chrome funciona direto no navegador, sem instalar.
 
 ## Rate limiting
 

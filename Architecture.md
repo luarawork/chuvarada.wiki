@@ -45,6 +45,11 @@ flowchart TB
     API --> Pool --> Tables
     Tables -- muda --> Realtime -- push --> Map
 
+    Panel -- "POST /api/push/subscribe" --> API
+    API -- grava --> Tables
+    ScoresJob -. bairro muda de nível: POST /api/push/send .-> API
+    API -- "Web Push (VAPID)" --> Browser["Service worker do usuário<br/>(mesmo com app fechado)"]
+
     MergeJob --> MergeSrc
     MergeJob -- grava --> Tables
     MergeJob -. chuva intensa: POST /api/cron/scores/emergency .-> API
@@ -84,6 +89,17 @@ Ver [Stack](Stack) e `docs/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/
 ### Jitter do agendamento do GitHub Actions
 
 O agendamento por `cron:` do GitHub Actions não é exato — confirmado ao vivo comparando os `created_at` reais de execuções consecutivas do `merge-and-scores-update.yml`: em vez de rodar certinho de hora em hora, o intervalo real entre execuções varia, às vezes passando de 1h30–2h. Isso é uma característica conhecida da plataforma (não um bug do projeto) — o GitHub prioriza/atrasa disparos de `schedule` sob carga, mais perceptível em repositórios com menor atividade. Na prática, isso significa que o CityHeader (que mostra o `calculated_at` real do score mais recente, não um relógio fixo de "1x/hora") pode legitimamente mostrar "atualizado há 1-2h" mesmo com tudo funcionando corretamente.
+
+### Notificações push quando um bairro muda de nível
+
+Dentro do próprio `scoreCity()` (`lib/riskScoring.ts`), logo depois de gravar o score e sincronizar `risk_events`/`city_risk_summary`:
+
+1. `getPreviousLevels()` busca o nível anterior de cada bairro em `latest_risk_scores` **antes** de inserir o score novo.
+2. `notifyLevelChanges()` compara nível antigo x novo e, pros bairros que passaram a ser `attention`/`critical`, dispara `POST /api/push/send` — fire-and-forget (não usa `await`), pra não atrasar o cron esperando o envio de notificação.
+3. `/api/push/send` (protegido por `CRON_SECRET`) busca em `push_subscriptions` quem tem esse bairro favoritado com `notify_on_attention`/`notify_on_critical` ativo, e envia via Web Push API (`lib/webpush.ts`, VAPID). Subscriptions que respondem HTTP 410 (expiradas/revogadas pelo browser) são removidas do banco na hora.
+4. O service worker customizado (`worker/index.js`, injetado no `sw.js` gerado pelo `next-pwa`) recebe o evento `push` e mostra a notificação mesmo com o app fechado — clicar nela abre o bairro em questão.
+
+Sem `CRON_SECRET` configurada, `notifyLevelChanges()` simplesmente não tenta (mesmo comportamento fail-closed de `verifyCronSecret`) — o cron de scores nunca falha por causa de notificação.
 
 ### Recálculo imediato em chuva intensa
 
