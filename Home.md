@@ -31,7 +31,7 @@ A atualização a cada hora é 100% automatizada por 4 GitHub Actions (MERGE + s
 
 ## O que ainda falta
 
-Notificações push (schema pronto, envio ainda não implementado), suíte de testes automatizados (hoje a verificação é manual) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
+Ampliar a cobertura de testes automatizados (33 testes hoje, cobrindo modelo de risco/relatos/alinhamento — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
 
 ## Limitações conhecidas
 
