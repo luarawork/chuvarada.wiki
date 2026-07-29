@@ -52,7 +52,7 @@ Funde estimativas do satélite GPM/IMERG-Late com a rede de pluviômetros do INM
 - Formato: GRIB2 (lido com `rasterio`)
 - Resolução: ~0,1° (~10km) · Latência: ~3,5h (produto Late Run)
 - Cobertura: Brasil inteiro · Autenticação: nenhuma (diretório HTTPS público)
-- `scripts/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache` — **167.025 células** por execução (bbox `-74,0` a `-31,5` de longitude, `-33,8` a `5,5` de latitude, grade de 0,1°).
+- `scripts/python/fetch_merge_cptec.py`, rodando a cada hora via GitHub Actions, grava em `merge_cache` — **167.025 células** por execução (bbox `-74,0` a `-31,5` de longitude, `-33,8` a `5,5` de latitude, grade de 0,1°).
 - UPSERT condicional: o `INSERT ... ON CONFLICT DO UPDATE` só reescreve uma linha quando `rain_72h`/`rain_peak_3h`/`is_near_neighborhood` mudam de verdade (`WHERE ... IS DISTINCT FROM ...`) — como o MERGE DAILY só publica 1x/dia mas o cron roda de hora em hora, a maioria das células fica sem mudança de uma execução pra outra; sem essa condição, cada execução gerava uma tupla morta por célula mesmo sem dado novo (ver [Database](Database) e [Architecture](Architecture)).
 - Roda **antes** do cron de scores no mesmo workflow (`needs: update_merge`) — corrige a race condition do incidente de Natal: rodar os dois em paralelo fazia parte dos bairros lerem célula já atualizada, parte lerem célula ainda não tocada nessa rodada.
 - Dificuldade encontrada: um quadrante do Maranhão baixou truncado uma vez (HTTP 200 mas arquivo cortado) — corrigido com validação completa do raster antes de mesclar.

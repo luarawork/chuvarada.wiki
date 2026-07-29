@@ -95,8 +95,10 @@ Ao tentar rodar o cron manualmente com o volume nacional completo (5.570 cidades
 
 - **Shapefile de bairro real para São Paulo, Campinas e Sorocaba**: sem fonte pública disponível hoje; reavaliar se uma fonte oficial surgir.
 - **Hidrografia local do Ceará (IPECE)**: geoportal inacessível durante toda a tentativa — nunca chegou a ser baixada.
-- **Hidrografia local da Paraíba (AESA)**: baixada, mas o cruzamento com a BHO nacional (que já cobre 100% de PB) nunca foi concluído — fica como melhoria de precisão futura, não como correção de lacuna.
+- **Hidrografia local de Minas Gerais e Rio de Janeiro**: identificadas como próximas candidatas (pesquisa de fontes estaduais em 27/07/2026), nenhuma integração feita ainda.
+
+**Concluído em 28/07/2026**: hidrografia local da Paraíba (AESA — `Drenagem_Principal.shp` + `_rios da PARAIBA_.shp`) integrada em `hydro_proximity` via `max()` com a BHO nacional, mesmo padrão de Recife/Sergipe — 168 de 551 bairros melhoraram (média 0,906 → 0,965). Nenhum município de PB mudou de `data_level` com isso (já estavam todos no teto de `partial`).
 
 Ver [Roadmap](Roadmap) pra lista completa e priorizada do que falta no projeto como um todo, não só cobertura geográfica.
 
-Ver [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md) para o histórico completo de decisões e dificuldades por trás de cada um desses números.
+Ver [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/docs/RELATORIO_COMPLETO.md) para o histórico completo de decisões e dificuldades por trás de cada um desses números.

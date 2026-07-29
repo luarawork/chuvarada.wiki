@@ -73,13 +73,13 @@ Duas formas distintas de falar com o Supabase, escolhidas por caso de uso:
 O cron de risco foi dividido em 2 partes independentes depois que rodar busca de clima + cálculo de score no mesmo ciclo causou rate-limit em cascata no Open-Meteo sempre que o cache expirava nacionalmente de uma vez:
 
 1. **`merge-and-scores-update.yml`** (a cada hora) — 2 jobs sequenciais via `needs`:
-   - `update_merge`: roda `scripts/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
+   - `update_merge`: roda `scripts/python/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
    - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que recalcula `risk_scores` pra todos os bairros a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
 2. **`weather-update.yml`** (a cada 30min) — chama `GET /api/cron/weather`, que atualiza `weather_cache` aos poucos, em lotes pequenos, desacoplado do cron de scores de propósito.
 3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Também apaga do B2 arquivos com mais de 1 ano.
 4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
 
-Ver [Stack](Stack) e `scripts/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/update` (cron único original, um só ciclo fazendo tudo) existe ainda no código como fallback manual depreciado, não faz parte do fluxo de produção.
+Ver [Stack](Stack) e `docs/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/update` (cron único original, um só ciclo fazendo tudo) existe ainda no código como fallback manual depreciado, não faz parte do fluxo de produção.
 
 ### Jitter do agendamento do GitHub Actions
 

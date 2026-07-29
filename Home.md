@@ -60,4 +60,4 @@ Notificações push (schema pronto, envio ainda não implementado), suíte de te
 
 - App em produção: [chuvarada.vercel.app](https://chuvarada.vercel.app)
 - Repositório: [github.com/luarawork/chuvarada](https://github.com/luarawork/chuvarada)
-- Documentação completa: [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/RELATORIO_COMPLETO.md)
+- Documentação completa: [RELATORIO_COMPLETO.md](https://github.com/luarawork/chuvarada/blob/main/docs/RELATORIO_COMPLETO.md)

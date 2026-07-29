@@ -32,7 +32,7 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 - Supabase (Postgres gerenciado + Auth + Realtime + RLS)
 - Acesso server-side via pool `pg` direto (não o client REST do Supabase) — mais controle de performance em operações em lote (upload de bairros, cron).
-- 4 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `scripts/SETUP_ACTIONS.md` pra configuração):
+- 4 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `docs/SETUP_ACTIONS.md` pra configuração):
   - `merge-and-scores-update.yml` (a cada hora) — 2 jobs sequenciais via `needs`: `update_merge` roda o MERGE/CPTEC, `update_scores` só começa depois que ele termina. A ordem por `needs` (não por horário) corrige uma race condition real descoberta em produção: rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
   - `weather-update.yml` (a cada 30min) — mantém `weather_cache` atualizado aos poucos, desacoplado do cron de scores de propósito (rodar os dois juntos fazia a base inteira precisar de clima fresco de uma vez sempre que o cache expirava nacionalmente, disparando rate-limit em cascata no Open-Meteo).
   - `archive-history.yml` (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2, cada um com sua própria janela de retenção (ver [Database](Database)).
@@ -71,4 +71,4 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 - **Em produção**: [chuvarada.vercel.app](https://chuvarada.vercel.app).
 - **Cron: decidido.** GitHub Actions é a única fonte de agendamento (ver acima) — os cron nativos de Vercel e Netlify que existiam no código foram removidos de propósito pra eliminar o risco de disparo duplicado (ver [Architecture](Architecture) e `docs/diagnostico_agendadores_cron.md`).
-- Secrets da GitHub Action configurados (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, os 4 do Backblaze B2, `SUPABASE_URL`/`SUPABASE_ANON_KEY` do monitor de banco) — ver [scripts/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/scripts/SETUP_ACTIONS.md).
+- Secrets da GitHub Action configurados (`SUPABASE_CONNECTION_STRING`, `CRON_SECRET`, `APP_URL`, os 4 do Backblaze B2, `SUPABASE_URL`/`SUPABASE_ANON_KEY` do monitor de banco) — ver [docs/SETUP_ACTIONS.md](https://github.com/luarawork/chuvarada/blob/main/docs/SETUP_ACTIONS.md).
