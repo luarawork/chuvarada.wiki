@@ -55,8 +55,19 @@ Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback 
 ## Fonte de precipitação: MERGE vs Open-Meteo
 
 `getBestRainData()` decide qual fonte usar pra `rain_72h`/`rain_peak_3h`:
-1. Se o MERGE está indisponível ou desatualizado (>6h), usa Open-Meteo.
-2. Caso contrário, usa o **maior valor** entre MERGE e Open-Meteo — não é "MERGE sempre vence": um evento convectivo muito localizado pode não ser bem capturado pela grade de ~10km do MERGE, e nesse caso o valor pontual da Open-Meteo pode estar mais próximo do real.
+1. Se o MERGE está indisponível ou desatualizado (>6h por `fetched_at`), usa Open-Meteo.
+2. Se o MERGE está "fresco" por `fetched_at` mas travado (mesmo `rain_72h`/`rain_peak_3h` há >24h, ver salvaguarda abaixo), usa Open-Meteo sozinho (`rain_source: openmeteo_merge_stale`).
+3. Caso contrário, usa o **maior valor** entre MERGE e Open-Meteo — não é "MERGE sempre vence": um evento convectivo muito localizado pode não ser bem capturado pela grade de ~10km do MERGE, e nesse caso o valor pontual da Open-Meteo pode estar mais próximo do real.
+
+### Salvaguarda: MERGE estagnado (`last_changed_at`, migração 037)
+
+Incidente de 30/07/2026 em Naviraí/Itaquiraí (MS): `rain_72h` ficou travado em ~120mm por 45+ horas depois que a chuva real (~101mm em 22-24/07) já tinha passado, mantendo os dois municípios em crítico bem depois do evento acabar.
+
+A causa: o UPSERT de `fetch_merge_cptec.py` já atualiza `fetched_at` sempre que qualquer coluna monitorada muda — inclusive `is_near_neighborhood`, que pode alternar sem a chuva mudar nada. Isso significa que uma célula pode "parecer" fresca pelo teto de 6h mesmo com `rain_72h`/`rain_peak_3h` congelados há dias; o teto de staleness sozinho nunca detectava esse caso.
+
+A correção adiciona `merge_cache.last_changed_at`, uma coluna separada que só avança quando `rain_72h` OU `rain_peak_3h` muda de verdade (não quando só `is_near_neighborhood` muda). `getBestRainData()` agora checa as duas coisas: `fetched_at` continua cobrindo "o cron parou de rodar"; `last_changed_at` cobre "o cron está rodando, mas o valor não sai do lugar". Célula com `last_changed_at` há mais de 24h é tratada como não confiável e o Open-Meteo passa a ser usado sozinho, em vez de entrar no `max()` — que só reforçaria o valor travado.
+
+`app/api/cron/scores/route.ts` (Cron A) loga quantas células ficaram estagnadas em cada rodada e devolve esse número no campo `stagnant_merge_cells` da resposta do endpoint.
 
 ## Validações com eventos reais
 
