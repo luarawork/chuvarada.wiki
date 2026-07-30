@@ -39,7 +39,7 @@ Estado atual da cobertura geográfica e de dados do Chuvarada — cobertura naci
 
 ## O que cada nível de dado (`data_level`) significa
 
-Critério recalculado em 28/07/2026 — a versão anterior (hardcoded pras 3 primeiras cidades da expansão inicial) não refletia mais o quanto do pipeline (`terrain_slope` via SRTM, `hydro_proximity` via BHO) já está de fato populado nacionalmente, deixando praticamente todo o país em `minimal` mesmo onde o dado real já era bom.
+Critério recalculado — a versão anterior (hardcoded pras 3 primeiras cidades da expansão inicial) não refletia mais o quanto do pipeline (`terrain_slope` via SRTM, `hydro_proximity` via BHO) já está de fato populado nacionalmente, deixando praticamente todo o país em `minimal` mesmo onde o dado real já era bom.
 
 | Nível | Cidades | Critério |
 |---|---:|---|
@@ -95,11 +95,11 @@ Ao tentar rodar o cron manualmente com o volume nacional completo (5.570 cidades
 
 - **Shapefile de bairro real para São Paulo, Campinas e Sorocaba**: sem fonte pública disponível hoje; reavaliar se uma fonte oficial surgir.
 - **Hidrografia local do Ceará (IPECE)**: geoportal inacessível durante toda a tentativa — nunca chegou a ser baixada.
-- **Hidrografia local do Rio de Janeiro (INEA)**: tentada em 28/07/2026 por 4 caminhos diferentes — portal estadual da água (sigaaguas.org.br) inacessível, portal oficial do INEA com erro de certificado SSL, FTP do IBGE só disponibiliza um arquivo único de 1-2GB com todos os temas cartográficos juntos (impraticável só para hidrografia), e o único serviço ArcGIS leve encontrado (via MPRJ) responde aos metadados mas trava em qualquer consulta de dados. Nenhuma integração feita.
+- **Hidrografia local do Rio de Janeiro (INEA)**: tentada por 4 caminhos diferentes — portal estadual da água (sigaaguas.org.br) inacessível, portal oficial do INEA com erro de certificado SSL, FTP do IBGE só disponibiliza um arquivo único de 1-2GB com todos os temas cartográficos juntos (impraticável só para hidrografia), e o único serviço ArcGIS leve encontrado (via MPRJ) responde aos metadados mas trava em qualquer consulta de dados. Nenhuma integração feita.
 
-**Concluído em 28/07/2026**: hidrografia local da Paraíba (AESA — `Drenagem_Principal.shp` + `_rios da PARAIBA_.shp`) integrada em `hydro_proximity` via `max()` com a BHO nacional, mesmo padrão de Recife/Sergipe — 168 de 551 bairros melhoraram (média 0,906 → 0,965). Nenhum município de PB mudou de `data_level` com isso (já estavam todos no teto de `partial`).
+**Concluído**: hidrografia local da Paraíba (AESA — `Drenagem_Principal.shp` + `_rios da PARAIBA_.shp`) integrada em `hydro_proximity` via `max()` com a BHO nacional, mesmo padrão de Recife/Sergipe — 168 de 551 bairros melhoraram (média 0,906 → 0,965). Nenhum município de PB mudou de `data_level` com isso (já estavam todos no teto de `partial`).
 
-**Concluído em 28/07/2026**: hidrografia local de Minas Gerais (IGAM/IDE-Sisema, 89.911 trechos via WFS) integrada com o mesmo princípio — ganho pequeno (46 de 3.872 bairros, média 0,9885 → 0,9886) porque o BHO nacional já cobre MG muito bem, aplicado mesmo assim por ser estritamente não regressivo. Nenhum município mudou de `data_level`.
+**Concluído**: hidrografia local de Minas Gerais (IGAM/IDE-Sisema, 89.911 trechos via WFS) integrada com o mesmo princípio — ganho pequeno (46 de 3.872 bairros, média 0,9885 → 0,9886) porque o BHO nacional já cobre MG muito bem, aplicado mesmo assim por ser estritamente não regressivo. Nenhum município mudou de `data_level`.
 
 Ver [Roadmap](Roadmap) pra lista completa e priorizada do que falta no projeto como um todo, não só cobertura geográfica.
 

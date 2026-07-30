@@ -58,6 +58,10 @@ Mesmo padrão de `/sugestoes` acima (`ADMIN_PASSWORD`, `verifyAdminPassword`, se
 - **`IP_HASH_SALT` é um salt único, nunca rotacionado.** Aceitável hoje porque o hash nunca é comparado/exposto em lugar nenhum — mas se esse salt específico vazar algum dia, o histórico de `ip_hash` já gravado vira reversível por força bruta. Não urgente, documentado como trade-off.
 - **`LIMIT` de `/api/reports?state=` interpolado como constante do código** (nunca vem de input do usuário) em vez de bind parameter — seguro hoje, mas é um padrão frágil se algum dia alguém trocar por um valor vindo de request sem perceber o precedente.
 
+## Testes automatizados
+
+Regras de negócio sensíveis (modelo de risco, expiração/peso de relatos, alinhamento relato-vs-modelo, salvaguarda de MERGE estagnado) têm 39 testes automatizados — ver [Testing](Testing) pra cobertura detalhada. Rate limiting e autenticação de cron/admin ainda dependem de verificação manual (ver seção de validações manuais em [Testing](Testing)).
+
 ## Item em aberto: versão do Next.js
 
 O projeto roda Next.js 14.2.35, com advisories conhecidas de segurança (`npm audit`) nessa versão e em dependências do `next-pwa`. Uma tentativa de atualizar pra uma versão mais recente foi revertida: a versão nova troca o bundler padrão pra Turbopack, e `next-pwa` (última versão publicada, sem releases recentes) só funciona injetando uma config de `webpack()` customizada — as duas coisas não são compatíveis sem trocar o gerador de service worker primeiro. Ver [Roadmap](Roadmap) pro caminho de atualização (trocar `next-pwa` por uma alternativa mantida, ou gerar o service worker manualmente, antes de revisitar a versão do Next).

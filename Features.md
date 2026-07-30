@@ -15,7 +15,8 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 ## Painel de detalhe do bairro
 
-- Ao clicar num bairro: score atual, nível, breakdown das variáveis que entraram no cálculo, gráfico de histórico do score, e previsão do tempo (atual + ~12h).
+- Ao clicar num bairro: score atual, nível, fatores de risco (breakdown das variáveis que entraram no cálculo, com barra colorida pelo nível do bairro), gráfico de histórico recente do score.
+- Duas abas de previsão: **Próximas horas** (clima hora a hora, ~12h) e **Próximos dias** (aba padrão — risco de alagamento previsto pros próximos 7 dias por bairro, com nível de confiança decrescente por dia, ver [Score Model](Score-Model) e [APIs](APIs) pro endpoint `GET /api/forecast/[neighborhoodId]`).
 - Indicação visual quando o bairro é uma aproximação por distrito/subdistrito administrativo (não tem nome de bairro real no Censo).
 
 ## Busca
@@ -72,7 +73,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 - Requer permissão do browser (prompt nativo) — ativado/desativado em `/perfil`.
 - Notifica quando um bairro favorito muda para atenção ou crítico.
 - Funciona mesmo com o app fechado, via service worker (`worker/index.js`).
-- Tecnologia: Web Push API + VAPID (ver [Stack](Stack) e [APIs](APIs)).
+- Tecnologia: Web Push API + VAPID (ver [Stack](Stack) e [APIs](APIs)) — chaves VAPID já configuradas no ambiente de produção.
 - iOS: requer instalação como PWA (Add to Home Screen) — Safari não entrega push a sites abertos só no navegador.
 - Android: funciona no Chrome sem precisar instalar.
 

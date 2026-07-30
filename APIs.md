@@ -11,7 +11,8 @@ Todos em `app/api/`. A maior parte da escrita/leitura privilegiada passa por poo
 | `GET /api/neighborhoods` | `north/south/east/west` (bbox) ou `id` | Nenhuma (leitura pública) | Bairros visíveis no viewport + score mais recente de cada um (`LEFT JOIN LATERAL`) |
 | `GET /api/municipalities` | `north/south/east/west` (bbox) | Nenhuma (leitura pública) | Polígonos municipais simplificados + agregado (`city_risk_summary`) pros modos heatmap/município |
 | `GET /api/score` | `neighborhoodId` | Nenhuma (leitura pública) | Score atual + dados do bairro (usado ao abrir o painel de detalhe) |
-| `GET /api/forecast` | `lat`, `lng` | Nenhuma (leitura pública) | Previsão do tempo (atual + ~12h) pro painel de detalhe — sem cache/tabela, direto na API de clima |
+| `GET /api/forecast` | `lat`, `lng` | Nenhuma (leitura pública) | Previsão do tempo (atual + ~12h) pro painel de detalhe, aba "Próximas horas" — sem cache/tabela, direto na API de clima |
+| `GET /api/forecast/[neighborhoodId]` | — (id na URL) | Nenhuma (leitura pública) | Previsão de **risco** (score) pros próximos 7 dias do bairro, aba "Próximos dias" — endpoint distinto do acima, ver contrato detalhado abaixo |
 | `GET /api/weather` | `cityId`, `lat`, `lng` | Nenhuma (leitura pública) | Clima da célula geográfica mais próxima (cache) |
 | `GET /api/tide` | `cityId`, `tideCode` | Nenhuma (leitura pública) | Nível de maré atual (fallback neutro enquanto o CPTEC estiver inativo — ver abaixo) |
 | `GET /api/history` | `state`, `date`, `neighborhood_id` | Nenhuma (leitura pública) | Histórico de score — Supabase pras últimas 48h, Backblaze B2 pra além disso |

@@ -11,23 +11,27 @@ npm test           # rodar uma vez
 npm run test:watch # modo watch (re-roda ao salvar)
 ```
 
-### Cobertura atual — 33 testes em 4 arquivos
+### Cobertura atual — 39 testes em 5 arquivos
 
 | Arquivo | O que cobre |
 |---|---|
 | `tests/unit/score.test.ts` | Modelo de risco, limiares, regras automáticas |
 | `tests/unit/reports.test.ts` | Expiração de relatos, peso por confirmação |
 | `tests/unit/alignment.test.ts` | 9 pares de alinhamento relato vs modelo |
+| `tests/unit/riskForecast.test.ts` | Previsão de score pros próximos 7 dias (`lib/riskForecast.ts`) — tamanho da série, acumulado de 72h, decaimento de confiança, propagação de erro |
 | `tests/regression/critical-bugs.test.ts` | Regressão dos bugs críticos encontrados em produção |
+
+Descrições de teste seguem o formato "dado/quando/então" (`tests/unit/score.test.ts` e `tests/regression/critical-bugs.test.ts`) — cada `it()` descreve a condição de entrada, a ação e o resultado esperado por extenso, em vez de um rótulo curto, facilitando entender o que quebrou só lendo o nome do teste que falhou.
 
 ### Política de regressão
 
 Todo bug encontrado em produção deve ganhar um teste de regressão antes de ser fechado. Bugs já cobertos:
 
-- **Bug 032**: score congelado após remoção da coluna `geometry` → `calculateScore` funciona sem a coluna `geometry`
+- **Migração 032**: score congelado após remoção da coluna `geometry` → `calculateScore` funciona sem a coluna `geometry`
 - **Regra 3**: ruído de 0,05mm disparando crítico → `rain_1h < 1mm` não dispara `auto_critical`
 - **`mergeNewerScores`**: score antigo sobrescrevia novo via Realtime → score mais recente sempre vence por `calculated_at`
 - **`getAlignment`**: Crítico+Grave aparecia como "Diverge levemente" → mapeamento explícito por par de categorias
+- **MERGE estagnado** (Naviraí/Itaquiraí): `rain_72h`/`rain_peak_3h` travados por dias com `fetched_at` "fresco" → `getBestRainData()` prioriza Open-Meteo quando `last_changed_at` passa de 24h (ver [Score Model](Score-Model))
 
 ### O que ainda não tem cobertura automatizada
 
@@ -40,7 +44,7 @@ Todo bug encontrado em produção deve ganhar um teste de regressão antes de se
 
 - Testes de integração para `/api/neighborhoods` e `/api/municipalities`
 - Testes de componente para `DetailPanel` e `ReportLayer`
-- Testes E2E para fluxo de criação de relato (Playwright)
+- Testes E2E para fluxo de criação de relato (Playwright) — ainda não implementados, mas os componentes do painel de bairro já têm `data-testid` (`detail-panel`, `forecast-tab-hours`, `forecast-tab-days`, `risk-factors`, `score-history`) preparados pra quando isso for escrito
 
 ## Validações manuais realizadas
 
@@ -62,7 +66,7 @@ Mudanças em comportamento de `UPSERT`/`ON CONFLICT` (ex: a cláusula condiciona
 
 ### Verificação de segurança
 
-Achados de segurança (ver [Security](Security)) foram confirmados **ao vivo contra a REST API real do Supabase** com a anon key pública, não só por leitura de código: criar um registro de teste, consultar com a anon key, confirmar que a policy de RLS se comporta como esperado (ou não). Testes de escrita/exclusão usaram dados de teste criados e removidos na mesma sessão — nenhum dado real de usuário foi tocado.
+Achados de segurança (ver [Security](Security)) foram confirmados **ao vivo contra a REST API real do Supabase** com a anon key pública, não só por leitura de código: criar um registro de teste, consultar com a anon key, confirmar que a policy de RLS se comporta como esperado (ou não). Testes de escrita/exclusão usam dados de teste criados e removidos logo em seguida — nenhum dado real de usuário é tocado.
 
 ### Validação do modelo de risco
 

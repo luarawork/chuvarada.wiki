@@ -25,13 +25,13 @@ Ver [Cobertura](Cobertura) para o detalhamento por estado e por nível de dado.
 
 ## Além do mapa
 
-Favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/negação de outros usuários), sugestões, comparação relatos-vs-modelo, PWA instalável — ver [Features](Features) pra lista completa. Pra como as peças se encaixam por trás (fluxo de dados, cron, rate limiting), ver [Architecture](Architecture).
+Previsão de risco pros próximos 7 dias por bairro, favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/negação de outros usuários), sugestões, comparação relatos-vs-modelo, PWA instalável — ver [Features](Features) pra lista completa. Pra como as peças se encaixam por trás (fluxo de dados, cron, rate limiting), ver [Architecture](Architecture).
 
-A atualização a cada hora é 100% automatizada por 4 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
+A atualização a cada hora é 100% automatizada por 5 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco, regeneração diária do cache de bairros no B2) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
 
 ## O que ainda falta
 
-Ampliar a cobertura de testes automatizados (33 testes hoje, cobrindo modelo de risco/relatos/alinhamento — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
+Ampliar a cobertura de testes automatizados (39 testes hoje, cobrindo modelo de risco/relatos/alinhamento/previsão/salvaguarda de MERGE estagnado — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
 
 ## Limitações conhecidas
 
@@ -41,6 +41,11 @@ Ampliar a cobertura de testes automatizados (33 testes hoje, cobrindo modelo de 
 - **Amazônia (AM, PA, RR, AP, AC, RO, parte de MT)**: o modelo foi projetado para alagamento urbano por chuva intensa; cheias sazonais dos rios amazônicos (que chegam meses depois da chuva, padrão de subida/descida do nível ao longo do ano) não são capturáveis com a arquitetura atual — `data_level='minimal'` nesses estados reflete essa limitação, não falta de bairros mapeados.
 - **SRTM em floresta densa**: a elevação medida pelo satélite inclui o topo do dossel da vegetação, não o solo — infla a declividade aparente em áreas de mata fechada (Norte principalmente).
 - **Rate-limit do Open-Meteo em atualização em massa**: quando o cache de clima expira por completo pro país inteiro de uma vez (ex: após um período longo sem o cron rodar), o pico de demanda simultânea excede o limite do plano gratuito, tornando o ciclo bem mais lento que o normal até estabilizar — ver `docs/diagnostico_expansao_nacional.md` no repositório principal. É por isso que o clima roda num cron separado do score (ver [Architecture](Architecture)).
+
+## Para colaboradores
+
+- [Como contribuir](https://github.com/luarawork/chuvarada/blob/main/CONTRIBUTING.md) — setup local, testes, política de ADR/regressão
+- [Changelog](https://github.com/luarawork/chuvarada/blob/main/CHANGELOG.md) — histórico de mudanças significativas
 
 ## Wiki
 
@@ -52,7 +57,7 @@ Ampliar a cobertura de testes automatizados (33 testes hoje, cobrindo modelo de 
 - [Score Model](Score-Model) — variáveis, pesos, regras de crítico automático
 - [Cobertura](Cobertura) — cobertura geográfica e de dados, por estado
 - [Security](Security) — modelo de segurança atual (RLS, rate limiting, autenticação de cron)
-- [Testing](Testing) — como o projeto verifica correção (sem suíte automatizada)
+- [Testing](Testing) — suíte automatizada (39 testes) e práticas de verificação manual
 - [Roadmap](Roadmap) — o que falta, por prioridade
 - [Fontes e Referências](Fontes-e-Referencias) — fontes usadas no modelo, validações contra eventos reais, contexto climático
 

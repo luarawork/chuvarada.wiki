@@ -61,13 +61,17 @@ Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback 
 
 ### Salvaguarda: MERGE estagnado (`last_changed_at`, migração 037)
 
-Incidente de 30/07/2026 em Naviraí/Itaquiraí (MS): `rain_72h` ficou travado em ~120mm por 45+ horas depois que a chuva real (~101mm em 22-24/07) já tinha passado, mantendo os dois municípios em crítico bem depois do evento acabar.
+Caso real em Naviraí/Itaquiraí (MS): `rain_72h` ficou travado em ~120mm por 45+ horas depois que a chuva real (~101mm em poucos dias) já tinha passado, mantendo os dois municípios em crítico bem depois do evento acabar.
 
 A causa: o UPSERT de `fetch_merge_cptec.py` já atualiza `fetched_at` sempre que qualquer coluna monitorada muda — inclusive `is_near_neighborhood`, que pode alternar sem a chuva mudar nada. Isso significa que uma célula pode "parecer" fresca pelo teto de 6h mesmo com `rain_72h`/`rain_peak_3h` congelados há dias; o teto de staleness sozinho nunca detectava esse caso.
 
 A correção adiciona `merge_cache.last_changed_at`, uma coluna separada que só avança quando `rain_72h` OU `rain_peak_3h` muda de verdade (não quando só `is_near_neighborhood` muda). `getBestRainData()` agora checa as duas coisas: `fetched_at` continua cobrindo "o cron parou de rodar"; `last_changed_at` cobre "o cron está rodando, mas o valor não sai do lugar". Célula com `last_changed_at` há mais de 24h é tratada como não confiável e o Open-Meteo passa a ser usado sozinho, em vez de entrar no `max()` — que só reforçaria o valor travado.
 
 `app/api/cron/scores/route.ts` (Cron A) loga quantas células ficaram estagnadas em cada rodada e devolve esse número no campo `stagnant_merge_cells` da resposta do endpoint.
+
+## Previsão de score pros próximos 7 dias
+
+`lib/riskForecast.ts` roda o mesmo `calculateScore()` uma vez por dia, usando a previsão diária de chuva da Open-Meteo (`getDailyRainForecast`) em vez de dado observado — vento/umidade/pressão entram como valores neutros fixos, então só a chuva prevista muda o resultado de um dia pro outro. `tide_level` usado é `0,5` fixo se o município tem `tide_code`, senão `null` (nunca o valor real do dia, que não existe pra data futura) — por isso a regra 2 de crítico automático nunca dispara numa previsão futura. Cada dia carrega uma `confidence` que decai linearmente de 1,0 (hoje) a 0,4 (dia 7), refletindo que a incerteza meteorológica cresce com o horizonte de previsão. Consumido por `GET /api/forecast/[neighborhoodId]` (ver [APIs](APIs)) e exibido na aba "Próximos dias" do painel de bairro (ver [Features](Features)).
 
 ## Validações com eventos reais
 

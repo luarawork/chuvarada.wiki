@@ -22,12 +22,13 @@ flowchart TB
         Locks["system_locks"]
     end
 
-    subgraph Cron["GitHub Actions"]
+    subgraph Cron["GitHub Actions (5)"]
         MergeJob["update_merge<br/>(hourly)"]
         ScoresJob["update_scores<br/>(hourly, needs: update_merge)"]
         WeatherJob["update_weather<br/>(30min, desacoplado)"]
         ArchiveJob["archive<br/>(diário)"]
         MonitorJob["monitor-database<br/>(diário)"]
+        NeighborhoodsCacheJob["regenerate-neighborhoods-cache<br/>(diário)"]
     end
 
     subgraph External["Fontes externas"]
@@ -39,7 +40,7 @@ flowchart TB
     end
 
     Map -- "GET /api/neighborhoods, /api/municipalities" --> API
-    Panel -- "GET /api/score, /api/forecast, /api/history" --> API
+    Panel -- "GET /api/score, /api/forecast, /api/forecast/[id], /api/history" --> API
     Panel -- "POST /api/reports, /api/suggestions" --> API
     API -- leitura pública --> Tables
     API --> Pool --> Tables
@@ -60,6 +61,8 @@ flowchart TB
     ArchiveJob -- risk_scores, merge_cache,<br/>weather_cache, cron_run_stats --> B2
     API -- lê histórico antigo --> B2
     MonitorJob -- get_db_size() --> Tables
+    NeighborhoodsCacheJob -- gera cache ~2MB --> B2
+    ScoresJob -- lê cache de bairros<br/>(fallback: Tables) --> B2
 
     MergeJob -. lock merge_cache_write .- Locks
     ScoresJob -. lock cron_running .- Locks
@@ -73,16 +76,19 @@ Duas formas distintas de falar com o Supabase, escolhidas por caso de uso:
 - **Pool `pg` direto (`lib/db.ts`, bypassa RLS)** — tudo que precisa de escrita em lote ou lógica que não deveria ficar exposta via REST: os cronos, upload de bairros/municípios, e as rotas de relato/sugestão (que fazem sua própria validação de dono/rate-limit em vez de depender só de RLS). Usa a connection string direta do Postgres, não o client REST.
 - **`supabase-js` com `SUPABASE_SERVICE_KEY` (client admin, bypassa RLS via REST)** — usado só pelos endpoints internos de `/sugestoes` (`/api/suggestions/all`, `/api/suggestions/[id]`), que precisam ler/atualizar sugestões de qualquer usuário — a RLS de `user_suggestions` restringe cada um às próprias (ver [Security](Security)).
 
-## Fluxo do cron (4 GitHub Actions)
+## Fluxo do cron (5 GitHub Actions)
 
 O cron de risco foi dividido em 2 partes independentes depois que rodar busca de clima + cálculo de score no mesmo ciclo causou rate-limit em cascata no Open-Meteo sempre que o cache expirava nacionalmente de uma vez:
 
 1. **`merge-and-scores-update.yml`** (a cada hora) — 2 jobs sequenciais via `needs`:
    - `update_merge`: roda `scripts/python/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
-   - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que recalcula `risk_scores` pra todos os bairros a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
+   - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que lê os bairros do cache no B2 (ver abaixo) e recalcula `risk_scores` pra todos eles a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
 2. **`weather-update.yml`** (a cada 30min) — chama `GET /api/cron/weather`, que atualiza `weather_cache` aos poucos, em lotes pequenos, desacoplado do cron de scores de propósito.
 3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Também apaga do B2 arquivos com mais de 1 ano.
 4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
+5. **`regenerate-neighborhoods-cache.yml`** (diário) — roda `scripts/generate_neighborhoods_cache.ts`, que gera um JSON comprimido (~2MB) com os 28.483 bairros no B2 (`getNeighborhoodsCacheKey()`). Existe porque `update_scores` lendo a tabela `neighborhoods` inteira do Postgres a cada hora sozinho já respondia por uma fração relevante do egress mensal do plano gratuito — ler o cache do B2 elimina essa leitura horária, mantendo só 1 leitura da tabela real por dia.
+
+`app/api/cron/scores/route.ts` tenta ler o cache de bairros do B2 primeiro; se a leitura falhar ou vier vazia, cai pro fallback direto no Postgres — um bairro/cidade recém-cadastrado só aparece no cache depois da próxima regeneração diária (ou de um `workflow_dispatch` manual), não imediatamente.
 
 Ver [Stack](Stack) e `docs/SETUP_ACTIONS.md` pra configuração; `GET /api/cron/update` (cron único original, um só ciclo fazendo tudo) existe ainda no código como fallback manual depreciado, não faz parte do fluxo de produção.
 
@@ -111,6 +117,10 @@ O bbox nacional gera ~167 mil células por execução, mas só uma fração fica
 
 Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha quando algum valor muda de verdade (`WHERE merge_cache.rain_72h IS DISTINCT FROM excluded.rain_72h OR ...`) — como o cron roda de hora em hora mas o produto MERGE DAILY só publica 1x/dia, a maioria das ~167 mil células teria o mesmo valor de uma hora pra outra; sem essa condição, o Postgres gerava uma tupla morta por célula a cada execução, e o autovacuum nem sempre dava conta do ritmo num plano de recursos limitados — foi a principal causa de o banco encher mais rápido do que o esperado mesmo com a retenção correta.
 
+### Salvaguarda contra MERGE estagnado
+
+O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre que **qualquer** coluna monitorada muda, inclusive `is_near_neighborhood` sozinho — então uma célula pode parecer "fresca" pelo teto normal de atualidade (`MERGE_MAX_AGE_HOURS`) mesmo com `rain_72h`/`rain_peak_3h` travados há dias, sem chuva nenhuma mudando de verdade. Pra cobrir esse caso, `merge_cache` tem uma coluna separada, `last_changed_at`, que só avança quando `rain_72h` OU `rain_peak_3h` mudam de verdade. `getBestRainData()` (`lib/weather.ts`) trata uma célula com `last_changed_at` parado há mais de 24h como não confiável e usa a Open-Meteo sozinha, em vez de reforçar um valor travado — ver [Score Model](Score-Model) pro caso real que motivou essa salvaguarda. `app/api/cron/scores/route.ts` conta e loga quantas células ficam nesse estado a cada rodada.
+
 ### Proteção contra execução concorrente
 
 `system_locks` (tabela simples de lock por chave + timestamp) evita 2 problemas distintos:
@@ -125,6 +135,10 @@ Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha qua
 ## Camadas de fallback de clima
 
 `getBestRainData()` decide a fonte de `rain_72h`/`rain_peak_3h`: usa o maior valor entre MERGE e Open-Meteo quando ambos disponíveis (um evento convectivo muito localizado pode escapar da grade de ~10km do MERGE), ou só Open-Meteo se o MERGE estiver indisponível/desatualizado (>6h). Pra `rain_1h`/vento/umidade/pressão, a cadeia é: Open-Meteo (camada 1) → WeatherAPI.com (camada 2, só quando a cota da Open-Meteo esgota) → cache existente → valores neutros. Ver [Score Model](Score-Model) e [APIs](APIs) pro detalhe de cada fonte.
+
+## Previsão de risco pros próximos 7 dias
+
+`GET /api/forecast/[neighborhoodId]` (distinto de `GET /api/forecast`, que é a previsão de **clima** ~12h por lat/lng usada na aba "Próximas horas" do painel) — `lib/riskForecast.ts` busca a previsão diária de chuva na Open-Meteo (`past_days=2&forecast_days=7`, os 2 dias passados servem só pra compor o `rain_72h_accumulated` do primeiro dia e são descartados do resultado final) e roda `calculateScore()` uma vez por dia com vento/umidade/pressão neutros (só a chuva prevista varia de fato). Cada dia carrega uma `confidence` que decai linearmente de 1,0 (hoje) a 0,4 (dia 7) — refletido na UI como opacidade decrescente do selo de nível. Ver [Score Model](Score-Model) e [APIs](APIs) pro contrato completo.
 
 ## Maré
 

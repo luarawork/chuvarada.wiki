@@ -32,19 +32,23 @@ Eventos de alagamento reais que foram cruzados com os scores calculados pelo Chu
 | jul/2026 | Natal | RN | 17 pontos de alagamento e semáforos quebrados | Crítico | Confirmado ✅ | [grandeponto.com.br](https://grandeponto.com.br/noticia/chuvas-deixam-17-pontos-de-alagamento-e-semaforos-quebrados-em-natal-confira) |
 | jul/2026 | Municípios do Piauí | PI | Municípios registram chuvas acima de 100mm | Monitorado | Registrado ⚠️ | [cidadeverde.com](https://cidadeverde.com/cidades/459359/municipios-do-piaui-registram-chuvas-acima-de-100mm-orgaos-monitoram-alagamento) |
 | jul/2026 | Rio Grande do Sul | RS | Frente fria com chuva uniforme — ~95% dos bairros gaúchos em atenção/crítico | Atenção/Crítico (padrão frontal) | Consistente ✅ | — |
+| jul/2026 | Santa Maria | RS | Rio Vacacaí-Mirim transbordou de verdade, evacuação de bairros (João Goulart, Km 3, Campestre do Menino Deus), alerta vermelho INMET (>100mm) | `rain_72h≈96,75mm` (score em atenção, nunca chegou a crítico) | ❌ Subestimou | `docs/reports/validacao_nacional.md` |
 
-### Evento a investigar — Natal, jul/2026 (manhã)
+### Validação nacional contra eventos reais
 
-**Observação:** Às ~10h43 (horário local), o mapa mostrava Natal majoritariamente em vermelho/amarelo (atenção/crítico). Relato presencial indica que a cidade não apresentava alagamentos visíveis naquele momento.
+Validação qualitativa (amostral, não estatística — ver limitação sobre granularidade de `historical_events` abaixo) cruzando o histórico do modelo com notícias reais de alagamento em vários estados: **89% de acerto (8 de 9 casos)** na amostra verificada individualmente. O único caso de subestimação confirmado foi Santa Maria/RS (linha acima) — `rain_72h` ficou ~3mm abaixo do limiar de 100mm da Regra 3, apesar do transbordamento real, sugerindo que esse limiar pode estar um pouco alto especificamente pra bacias urbanas pequenas do Sul. Relatório completo: `docs/reports/validacao_nacional.md`.
 
-**Possíveis causas:**
-- `rain_72h` ainda elevado de chuvas dos dias anteriores, mas risco real já havia passado (lag natural do modelo)
-- Modelo superestimou o risco (falso positivo)
-- Alagamentos ocorreram em áreas não observadas
+### MERGE estagnado — Naviraí e Itaquiraí (MS)
 
-**Status:** pendente de investigação cruzando os scores do momento com registros da Defesa Civil e relatos de usuários.
+Caso real que motivou a salvaguarda de `last_changed_at` (ver [Score Model](Score-Model) e [Architecture](Architecture)): `rain_72h` ficou travado em ~120mm por 45+ horas depois que a chuva real (~101mm) já tinha passado, mantendo os dois municípios em crítico bem depois do evento ter acabado. `fetched_at` sozinho não detectava isso porque também avança quando só `is_near_neighborhood` muda, sem a chuva mudar de verdade.
 
-**Por que isso importa:** é exatamente o tipo de dado que fundamentará a calibração regional dos pesos futuramente (ver `lib/scoreConfig.ts`), especialmente para distinguir risco real de risco residual pós-chuva.
+### Evento investigado e resolvido — Natal, manhã sem alagamento visível apesar do mapa em atenção/crítico
+
+**Observação original:** o mapa mostrava Natal majoritariamente em vermelho/amarelo (atenção/crítico) numa manhã em que relato presencial indicava a cidade sem alagamentos visíveis naquele momento.
+
+**Causa raiz identificada:** a Regra 3 de crítico automático (`rain_72h > 100mm` **e** `rain_1h`) usava um limiar de `rain_1h > 0mm` — ruído de sensor/arredondamento (ex: 0,05mm) já bastava pra disparar crítico automático com o solo saturado, mesmo sem chuva de fato caindo naquele momento. Corrigido elevando o limiar pra `rain_1h > 1mm` (ver Regra 3 em [Score Model](Score-Model), coberto por teste de regressão em [Testing](Testing)).
+
+**O que não era bug:** o comportamento remanescente depois da correção — score elevado por 1-2 dias após uma chuva forte real — é o funcionamento correto da janela móvel de 72h de `rain_72h`, não uma superestimação a corrigir.
 
 ---
 

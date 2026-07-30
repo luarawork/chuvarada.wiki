@@ -35,10 +35,11 @@ Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 `id`, `city_id`, `lat`, `lng` (coordenada da célula, migração 009 — antes era 1 clima por cidade inteira), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h`, `rain_source`, `weather_source` (migração 013/017 — qual camada do fallback), `wind_speed`, `wind_direction`, `humidity`, `pressure`, `fetched_at`
 
 ### merge_cache — cache da precipitação MERGE/CPTEC por célula (~10km)
-`id`, `lat`, `lng`, `grid_lat`, `grid_lng`, `rain_72h`, `rain_peak_3h`, `data_date`, `data_hour`, `is_near_neighborhood` (migração 034), `source`, `fetched_at`. Unique em `(grid_lat, grid_lng, data_date)`.
+`id`, `lat`, `lng`, `grid_lat`, `grid_lng`, `rain_72h`, `rain_peak_3h`, `data_date`, `data_hour`, `is_near_neighborhood` (migração 034), `source`, `fetched_at`, `last_changed_at` (migração 037). Unique em `(grid_lat, grid_lng, data_date)`.
 
 - `is_near_neighborhood`: marca se a célula fica perto de algum bairro real (ver `merge_cache_cells` abaixo) — usada pela retenção em 2 níveis do arquivamento (ver [Architecture](Architecture)).
 - O `UPSERT` (`on conflict (grid_lat, grid_lng, data_date) do update ... where merge_cache.rain_72h is distinct from excluded.rain_72h or ...`) só reescreve a linha quando algum valor realmente muda — como o cron roda de hora em hora mas o produto MERGE DAILY só publica 1x/dia, a maioria das ~167 mil células do bbox nacional não muda de uma hora pra outra; a cláusula `WHERE` evita gerar tupla morta nesses casos (ver diagnóstico de bloat abaixo).
+- `last_changed_at`: diferente de `fetched_at` (que também avança quando só `is_near_neighborhood` muda), só avança quando `rain_72h` OU `rain_peak_3h` mudam de verdade — sinal usado por `getBestRainData()` (`lib/weather.ts`) pra detectar célula estagnada mesmo com `fetched_at` "fresco" (ver [Architecture](Architecture) e [Score Model](Score-Model)).
 
 ### merge_cache_cells — quais células da grade MERGE ficam perto de um bairro real (migração 034)
 `grid_lat`, `grid_lng` (chave primária composta), `is_near_neighborhood`
@@ -141,7 +142,7 @@ Cada tabela é particionada em arquivos por data (ou por mês, no caso de `cron_
 
 O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` documenta a rotina rodada quando o uso se aproxima do limite: medir tamanho por tabela, rodar o arquivamento acima, `DELETE` do que sobrar fora da janela de retenção, e `VACUUM FULL` nas tabelas de maior churn (`merge_cache`, `risk_scores`, `weather_cache`). `VACUUM` comum só marca espaço como reutilizável para os próximos inserts — não encolhe o arquivo em disco; só `VACUUM FULL` faz isso de verdade (com custo de um lock exclusivo na tabela durante a operação). Uma função RPC (`get_db_size()`, migração 035) expõe o tamanho atual por tabela via REST, consultada diariamente pela Action `monitor-database.yml` (ver [Architecture](Architecture)).
 
-## Migrações (001 a 035)
+## Migrações (001 a 037)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -180,3 +181,4 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 | 034 | `034_merge_cache_retention.sql` | Tabela `merge_cache_cells` + coluna `is_near_neighborhood` em `merge_cache` — base da retenção em 2 níveis do arquivamento |
 | 035 | `035_db_size_function.sql` | Função `get_db_size()` (`security definer`, `grant execute` pra `anon`) — tamanho do banco por tabela via REST, usada pelo monitoramento diário |
 | 036 | `036_push_subscriptions.sql` | Tabela `push_subscriptions` + índice GIN em `neighborhood_ids` + RLS (`push_sub_owner`) |
+| 037 | `037_merge_cache_stale_detection.sql` | Coluna `last_changed_at` em `merge_cache` + índice — base da salvaguarda contra MERGE estagnado (ver [Architecture](Architecture) e [Score Model](Score-Model)) |
