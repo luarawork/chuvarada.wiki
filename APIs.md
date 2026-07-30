@@ -33,6 +33,375 @@ Todos em `app/api/`. A maior parte da escrita/leitura privilegiada passa por poo
 
 Fora de `app/api/`: `get_db_size()` é uma função RPC do próprio Postgres (`security definer`, `grant execute` pra `anon`), chamada via `POST .../rest/v1/rpc/get_db_size` — não por um endpoint da aplicação, mas pela Action `monitor-database.yml` (ver [Architecture](Architecture) e [Database](Database)).
 
+## Contratos detalhados
+
+Nota geral válida pra todos os endpoints abaixo: toda resposta de erro tem o
+formato `{"error": "<mensagem>"}`. Exceções não tratadas caem num handler
+único (`lib/apiError.ts`) que sempre devolve `500 {"error": "Erro interno.
+Tente novamente."}` — a mensagem real do erro só vai pro log do servidor,
+nunca pro cliente. `POST`/`PATCH` com corpo têm limite de **10KB**
+(checado via header `Content-Length`, antes de fazer parse do JSON) —
+`413 {"error": "Payload muito grande"}` se exceder.
+
+### GET /api/neighborhoods
+
+**Descrição:** Bairros dentro de um bbox (ou um bairro específico por
+`id`) + score mais recente de cada um.
+
+**Autenticação:** Nenhuma.
+
+**Rate limiting:** Nenhum.
+
+**Query params** (três modos, checados nesta ordem):
+```
+?emptyCities=true                         — cidades sem nenhum bairro cadastrado
+?id=<string>                              — busca direta por id (sem validação de formato)
+?north=&south=&east=&west=                — bbox (modo padrão)
+```
+bbox: `north`/`south` entre -90 e 90, `east`/`west` entre -180 e 180, e
+`(north-south)*(east-west) <= 10.000` graus² (`lib/geo.ts::parseBbox`,
+compartilhado com `/api/municipalities` e o modo bbox de `/api/reports`).
+
+**Response 200** (modo bbox/`id`):
+```json
+{
+  "neighborhoods": [
+    { "id": "uuid", "city_id": "uuid", "name": "...", "name_source": "bairro",
+      "geometry": { "type": "Polygon", "coordinates": [...] },
+      "terrain_slope": 0.25, "hydro_proximity": 0.94, "is_coastal": false,
+      "created_at": "2026-07-18T20:18:17.928Z" }
+  ],
+  "scores": {
+    "<neighborhood_id>": { "id": "uuid", "neighborhood_id": "uuid", "score": 0.19,
+      "level": "normal", "rain_1h": 0, "rain_72h": 1.9, "rain_intensity": 0,
+      "rain_peak_3h": 0, "rain_source": "merge_cptec", "terrain_slope": 0.25,
+      "hydro_proximity": 0.94, "tide_level": 0.5, "wind_speed": 0,
+      "wind_direction": 0, "humidity": 50, "pressure": 1013,
+      "auto_critical": false, "auto_critical_reason": null,
+      "calculated_at": "2026-07-30T21:18:44.035Z" }
+  },
+  "truncated": false
+}
+```
+`scores` só tem entrada pros bairros que já têm alguma linha em
+`risk_scores` — bairro sem score aparece em `neighborhoods` mas não em
+`scores`. Modo `emptyCities` devolve `{"cityIds": ["uuid", ...]}` em vez
+disso. Limite de linhas: **2000** (`truncated: true` se passar).
+Cache: `Cache-Control: public, max-age=300, stale-while-revalidate=3600`
+(exceto `emptyCities`, sem header de cache).
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | bbox ausente/inválido (e não usou `?id=`) |
+| 500 | erro interno |
+
+### GET /api/municipalities
+
+**Descrição:** Polígonos municipais simplificados + agregado de risco
+(`city_risk_summary`), usados nos modos heatmap/município do mapa.
+
+**Autenticação:** Nenhuma. **Rate limiting:** Nenhum.
+
+**Query params:** `north`, `south`, `east`, `west` (bbox obrigatório,
+mesmas regras de `/api/neighborhoods` — sem modo `id=` aqui).
+
+**Response 200:**
+```json
+{
+  "data": [
+    { "id": "uuid", "city_id": "uuid", "name": "Recife", "state": "PE",
+      "geometry": { "type": "Polygon", "coordinates": [...] },
+      "centroid_lat": -8.05, "centroid_lng": -34.9,
+      "worst_level": "attention", "max_score": 0.42,
+      "critical_count": 0, "attention_count": 3 }
+  ],
+  "truncated": false
+}
+```
+`worst_level` vem `"normal"` se nulo; `critical_count`/`attention_count`
+vêm `0` se nulos. Limite de linhas: **6000**. Cache: mesmo header de
+`/api/neighborhoods` (300s).
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | bbox ausente/inválido |
+| 500 | erro interno |
+
+### GET /api/reports e POST /api/reports
+
+**Descrição:** `GET` lista relatos da comunidade; `POST` cria um novo
+relato de alagamento.
+
+**Autenticação:** Opcional em ambos — `Authorization: Bearer <token>` do
+Supabase Auth identifica o usuário (afeta o limite de taxa e o dono do
+relato); sem header, o relato é anônimo e identificado só pelo IP.
+
+**Rate limiting** (só no `POST`, `lib/reportRateLimit.ts`):
+- Anônimo: **3 relatos/hora** por hash do IP
+- Autenticado: **10 relatos/hora** por `user_id`
+
+**GET — query params** (dois modos):
+- `?region=` ou `?state=` (UF, `"BR"`, ou região: `norte/nordeste/sudeste/sul/centro-oeste`) + `?start=`/`?end=` opcionais (`YYYY-MM-DD`) — modo histórico, devolve relatos de **qualquer** status (não só ativos), com `neighborhood_name`/`city_name` no join.
+- Sem `region`/`state`: `north`/`south`/`east`/`west` (bbox obrigatório) — modo mapa, só relatos `status='active' AND expires_at > now()`.
+
+Limite de linhas em ambos os modos: **100**.
+
+**GET Response 200:** `{"reports": [<UserReport>, ...]}` (com
+`neighborhood_name`/`city_name` extras no modo histórico).
+
+**POST — Request body:**
+```json
+{
+  "lat": -5.7945,           // obrigatório, -90 a 90
+  "lng": -35.2110,          // obrigatório, -180 a 180
+  "severity": "grave",      // obrigatório: "leve" | "moderado" | "grave"
+  "description": "...",     // opcional, máximo 280 caracteres, não é trimado
+  "app_version": "1.0.0"    // opcional; se não for string, é ignorado (vira null) sem erro
+}
+```
+`neighborhood_id`/`city_id` são resolvidos automaticamente pelo bairro
+mais próximo (busca num raio de ~0,1°) — se nenhum for encontrado,
+ficam `null` (não é erro). `model_score`/`model_level`/`model_rain_72h`/
+`model_rain_peak_3h` são um snapshot do score do bairro mais próximo no
+momento da criação. `expires_at` é calculado por `calculateExpiresAt`:
+30min (leve) / 90min (moderado) / 180min (grave), antes de qualquer
+confirmação.
+
+**POST Response 201:**
+```json
+{
+  "report": {
+    "id": "uuid", "lat": -5.7945, "lng": -35.211, "neighborhood_id": "uuid",
+    "city_id": "uuid", "severity": "grave", "description": "...",
+    "user_id": null, "is_anonymous": true, "confirmations": 0, "denials": 0,
+    "status": "active", "resolved_at": null, "model_score": 0.71,
+    "model_level": "critical", "model_rain_72h": 136.5, "model_rain_peak_3h": 0,
+    "created_at": "2026-07-30T18:00:00Z", "expires_at": "2026-07-30T21:00:00Z"
+  }
+}
+```
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | `region`/`state` inválido (GET histórico); `start`/`end` fora do formato `YYYY-MM-DD`; bbox ausente/inválido (GET mapa); corpo inválido, `lat`/`lng`/`severity`/`description` inválidos (POST) |
+| 413 | payload do POST maior que 10KB |
+| 429 | limite de relatos por hora atingido (POST) |
+| 500 | erro interno |
+
+### POST /api/reports/[id]/react
+
+**Descrição:** Confirma ou nega um relato existente (`{id}` na URL).
+
+**Autenticação:** Opcional, mesma regra de `POST /api/reports` (afeta só
+quem é usado pra deduplicar a reação — `user_id` ou IP).
+
+**Rate limiting:** Nenhum limite por janela de tempo — a deduplicação é
+uma constraint única no banco (`report_reactions(report_id, user_id,
+ip_hash)`): a mesma pessoa não pode reagir duas vezes ao **mesmo**
+relato, mas não há limite entre relatos diferentes.
+
+**Path param:** `id` (UUID v4).
+
+**Request body:**
+```json
+{ "reaction": "confirm" }   // obrigatório: "confirm" | "deny"
+```
+
+**Comportamento:** só atualiza o relato se `status = 'active'`. Uma
+confirmação (`"confirm"`) recalcula `expires_at` com o número
+atualizado de confirmações (relato confirmado dura mais); uma negação
+(`"deny"`) nunca muda `expires_at`.
+
+**Response 200:** `{"report": <UserReport atualizado>}`.
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | `id` não é um UUID v4 válido; `reaction` ausente/inválido |
+| 409 | essa pessoa já reagiu a esse relato |
+| 404 | relato não existe ou não está mais `active` |
+| 413 | payload maior que 10KB |
+| 500 | erro interno |
+
+### GET /api/history
+
+**Descrição:** Histórico de score por estado/região numa data
+específica — lê do Supabase se a data estiver dentro das últimas 48h,
+senão lê do arquivo arquivado no Backblaze B2.
+
+**Autenticação:** Nenhuma. **Rate limiting:** Nenhum.
+
+**Query params:**
+```
+?region=RN&date=2026-07-21&neighborhood_id=<uuid opcional>
+```
+`region` (ou `state`, mesmo efeito) é **obrigatório** apesar do nome
+sugerir opcional — UF, `"BR"`, ou região. `date` é obrigatório, formato
+`YYYY-MM-DD`. `neighborhood_id`, se presente, filtra o resultado (sem
+validação de formato).
+
+**Response 200:**
+```json
+{
+  "data": [
+    { "neighborhood_id": "uuid", "score": 0.42, "level": "attention",
+      "rain_1h": 2.1, "rain_72h": 60.3, "rain_peak_3h": 8.5, "tide_level": 0.5,
+      "auto_critical": false, "auto_critical_reason": null,
+      "calculated_at": "2026-07-21T14:00:00Z" }
+  ],
+  "source": "supabase"
+}
+```
+`source` é `"supabase"` ou `"b2"`. Só na fonte `"supabase"` vêm também
+`neighborhood_name`/`city_name`/`state`/`centroid_lat`/`centroid_lng`
+(join feito ali; o arquivo arquivado no B2 não tem esses campos). Limite
+de linhas: **50.000** (só no caminho Supabase — o caminho B2 devolve o
+arquivo arquivado inteiro).
+
+**Atenção — assimetria entre as duas fontes:** no caminho Supabase, zero
+linhas encontradas é um `200` normal com `"data": []`. No caminho B2,
+nenhum arquivo encontrado é um `404`. Uma mesma pergunta ("não há dado
+pra esse período") pode vir com código HTTP diferente dependendo só de
+quão antiga é a data pedida.
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | `region`/`state` ausente/inválido; `date` ausente ou fora do formato |
+| 404 | nenhum arquivo no B2 pra nenhum dos estados pedidos (só no caminho B2) |
+| 500 | erro interno |
+
+### GET /api/forecast/[neighborhoodId]
+
+**Descrição:** Previsão de **risco** (score) pros próximos 7 dias de um
+bairro — não confundir com `GET /api/forecast` (sem o `[neighborhoodId]`
+na URL), que devolve previsão de **clima** (não risco) pras próximas
+~12h por lat/lng, é um endpoint totalmente diferente com formato de
+resposta diferente.
+
+**Autenticação:** Nenhuma. **Rate limiting:** Nenhum limite próprio
+(sujeito à cota diária compartilhada da Open-Meteo).
+
+**Path param:** `neighborhoodId` (UUID, qualquer versão — não só v4).
+
+**Response 200:**
+```json
+{
+  "neighborhood_id": "uuid",
+  "city": "Recife",
+  "state": "PE",
+  "forecast": [
+    { "date": "2026-07-30", "score": 0.23, "level": "normal", "auto_critical": false,
+      "rain_peak_3h": 0, "rain_72h": 1.6, "confidence": 1.0 }
+  ],
+  "generated_at": "2026-07-30T21:00:00Z",
+  "disclaimer": "Previsão baseada em modelos meteorológicos. Incerteza aumenta com o tempo — não substitui alertas oficiais da Defesa Civil."
+}
+```
+`forecast` sempre tem exatamente 7 entradas. `confidence` decai
+linearmente de `1.0` (hoje) até `0.4` (dia 7), -0,1/dia. `tide_level`
+usado no cálculo é `0.5` fixo se o município tem `tide_code`, senão
+`null` — a regra automática de "maré alta + chuva costeira" nunca
+dispara numa previsão futura (não há como saber a maré real de
+antemão). Cache: `max-age=10800` (3h).
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | `neighborhoodId` não é um UUID válido |
+| 404 | bairro não encontrado |
+| 500 | erro interno (inclui cota da Open-Meteo esgotada — não dá pra distinguir do lado do cliente) |
+
+### POST /api/suggestions
+
+**Descrição:** Envia uma sugestão (bug/funcionalidade/dado/cobertura) —
+usado pelo botão "Sugerir melhoria" no app. Sem `GET` público nesta
+rota (só o `POST`; a listagem é admin-only, ver abaixo).
+
+**Autenticação:** Opcional (mesma regra de `/api/reports` — afeta só
+quem fica registrado como `user_id`, não é exigida pra enviar).
+
+**Rate limiting:** **5 sugestões/24h** por hash do IP (mesmo pra
+usuários autenticados — não tem tier separado como `/api/reports`).
+
+**Request body:**
+```json
+{
+  "type": "bug",              // obrigatório: "bug" | "feature" | "data" | "coverage" | "other"
+  "description": "...",       // obrigatório, 1-1000 caracteres (trimado antes de validar/salvar)
+  "contact_email": "a@b.com"  // opcional; se enviado, precisa ter formato de e-mail básico
+}
+```
+
+**Response 201:** `{"suggestion": {"id", "type", "description", "contact_email", "status": "open", "created_at", ...}}`.
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 400 | corpo inválido; `type`/`description`/`contact_email` inválidos |
+| 413 | payload maior que 10KB |
+| 429 | limite de 5/24h atingido |
+| 500 | erro interno |
+
+**Endpoints administrativos relacionados** (não usados pelo app
+público, só pela página interna `/sugestoes`): `GET
+/api/suggestions/all` (lista todas, `contact_email` mascarado — ex:
+`"us**@gmail.com"`) e `PATCH`/`DELETE /api/suggestions/[id]`. Os três
+exigem o header `x-admin-password: <ADMIN_PASSWORD>` — checagem
+fail-closed (sem `ADMIN_PASSWORD` configurado, acesso sempre negado) e
+comparação timing-safe. Sem esse header, ou com senha errada: `401
+{"error": "Não autorizado"}`.
+
+### GET /api/health
+
+**Descrição:** Consumo de cota das APIs de clima e distribuição por
+camada de fallback do ciclo mais recente do cron.
+
+**Autenticação:** Opcional — mas ao contrário de todo outro endpoint
+protegido por senha/secret neste projeto, um `Authorization: Bearer
+<CRON_SECRET>` ausente ou errado **não retorna 401**: a resposta só
+degrada pro formato mínimo abaixo, sem erro nenhum.
+
+**Rate limiting:** Nenhum.
+
+**Response 200 (sem secret, ou secret errado):**
+```json
+{ "status": "ok" }
+```
+
+**Response 200 (com `CRON_SECRET` válido):**
+```json
+{
+  "openmeteo": { "calls_today": 1240, "limit": 9500, "percentage": 13.05, "status": "ok" },
+  "weatherapi": { "calls_today": 0, "limit": 3000, "percentage": 0, "status": "ok" },
+  "last_cycle": {
+    "total_cities": 5570, "openmeteo": 5570, "weatherapi_fallback": 0,
+    "cache_emergency": 0, "neutral_fallback": 0,
+    "completed_at": "2026-07-30T21:00:00Z"
+  }
+}
+```
+`last_cycle` é `null` se `cron_run_stats` ainda não tem nenhuma linha.
+Os contadores de `openmeteo`/`weatherapi` são só de memória do processo
+— zeram a cada cold start; `last_cycle` (vindo do banco) é a única
+fonte durável em produção.
+
+**Erros:**
+
+| Código | Motivo |
+|---|---|
+| 500 | erro interno (só alcançável no ramo autenticado, que é o único que consulta o banco) |
+
 ## Status resumido
 
 | Fonte | Status |
