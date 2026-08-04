@@ -105,9 +105,20 @@ Simulado primeiro em RN e RS (3.971 bairros), depois aplicado nos outros 25 esta
 | RS | 3.596 | 81,9% → 0,2% |
 | Brasil (27 estados + DF) | 28.483 | ~99% → 0,1% (36 bairros) |
 
-Casos de validação continuam fazendo sentido com os novos valores: em Natal, os bairros do evento real de alagamento (Candelária 0,77, Cidade da Esperança 0,80, Capim Macio 0,74, Ponta Negra 0,74, Potengi 0,89) saem da saturação mas seguem altos — condizente com o estuário do Potengi, um rio de porte real. Em Santa Maria, os bairros da evacuação real do Vacacaí-Mirim (Camobi 0,69, Km Três 0,74, Campestre do Menino Deus 0,74) ficam numa faixa moderado-alta — nem zerados, nem no teto artificial de antes. Nacionalmente, os bairros mais próximos de rio nas 5 capitais de referência também fazem sentido: Porto Alegre 0,999, Salvador 0,996, Recife 0,994, Belém ~0,87, Manaus ~0,87 (as duas últimas mais baixas, plausível já que o raio de busca de 22km pode não alcançar o leito principal do Amazonas a partir de todos os centroides).
+Casos de validação continuam fazendo sentido com os novos valores: em Natal, os bairros do evento real de alagamento (Candelária 0,77, Cidade da Esperança 0,80, Capim Macio 0,74, Ponta Negra 0,74, Potengi 0,89) saem da saturação mas seguem altos — condizente com o estuário do Potengi, um rio de porte real. Em Santa Maria, os bairros da evacuação real do Vacacaí-Mirim (Camobi 0,69, Km Três 0,74, Campestre do Menino Deus 0,74) ficam numa faixa moderado-alta — nem zerados, nem no teto artificial de antes. Nacionalmente, os bairros mais próximos de rio nas 5 capitais de referência também fazem sentido: Porto Alegre 0,999, Salvador 0,996, Recife 0,994, Belém ~0,87, Manaus ~0,87.
 
 **Status**: aplicado nacionalmente (28.483 bairros, 27 estados + DF) — ver [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md).
+
+### Investigação do raio de busca fixo (0,2°, ~22km)
+
+Belém e Manaus terem ficado um pouco mais baixas que as outras 3 capitais de referência (~0,87 vs ≥0,99) levantou a suspeita de que o raio de 22km pudesse estar cortando os rios de grande porte da Amazônia, subestimando `hydro_proximity` especificamente ali. Investigado com dados reais (distribuição nacional por estado, zeros, comparação direta entre 12 capitais) — **hipótese não confirmada, raio considerado adequado**:
+
+- **Zeros nacionais**: só 2 em 28.483 bairros (0,007%) — Fernando de Noronha (arquipélago isolado, sem rio mapeado no raio, correto) e Goiabeiras/Vitória-ES (bug de centroide não relacionado ao raio, corrigido — ver [Roadmap](Roadmap)). Nenhuma concentração regional.
+- **Estados com média mais baixa**: DF (0,484), PR (0,520), RR (0,568), SP (0,576) — todos sem rio de grande porte, não os estados amazônicos. AM (0,769) e PA (0,747) ficam no meio da tabela nacional.
+- **Teste decisivo — 12 capitais comparadas**: Manaus (0,723) e Belém (0,748) ficam **acima** de Curitiba (0,445, a mais baixa de todas) e São Paulo (0,594). Se o raio estivesse cortando os rios amazônicos, Manaus e Belém deveriam ser as piores do grupo — em vez disso, ficam no meio, condizente com estarem de fato perto de rios de grande porte.
+- **Municípios grandes (>20 bairros) com média suspeita**: a lista inteira é interior de SP/MG/PR (Mococa, Ribeirão Preto, Poços de Caldas, Varginha, Londrina) — planalto sem rio grande. Nenhum município amazônico aparece.
+
+Conclusão: as médias baixas refletem geografia real (interior sem rio de porte), não uma limitação do raio de busca. Recomendação: manter o raio de 0,2° como está.
 
 ## Previsão de score pros próximos 7 dias
 

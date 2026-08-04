@@ -22,13 +22,14 @@ flowchart TB
         Locks["system_locks"]
     end
 
-    subgraph Cron["GitHub Actions (5)"]
+    subgraph Cron["GitHub Actions (6)"]
         MergeJob["update_merge<br/>(hourly)"]
         ScoresJob["update_scores<br/>(hourly, needs: update_merge)"]
         WeatherJob["update_weather<br/>(30min, desacoplado)"]
         ArchiveJob["archive<br/>(diário)"]
         MonitorJob["monitor-database<br/>(diário)"]
         NeighborhoodsCacheJob["regenerate-neighborhoods-cache<br/>(diário)"]
+        TideJob["update_tide<br/>(diário, 03h UTC)"]
     end
 
     subgraph External["Fontes externas"]
@@ -36,6 +37,7 @@ flowchart TB
         OpenMeteo["Open-Meteo"]
         WeatherAPI["WeatherAPI.com"]
         TideSrc["CPTEC maré (inativo)"]
+        TideCheckSrc["TideCheck<br/>(UHSLC/FES2022)"]
         B2["Backblaze B2"]
     end
 
@@ -63,9 +65,13 @@ flowchart TB
     MonitorJob -- get_db_size() --> Tables
     NeighborhoodsCacheJob -- gera cache ~2MB --> B2
     ScoresJob -- lê cache de bairros<br/>(fallback: Tables) --> B2
+    TideJob --> TideCheckSrc
+    TideJob -- grava tidecheck_cache,<br/>tide_station_id --> Tables
+    ScoresJob -- lê tidecheck_cache<br/>(cache-only, nunca chama a API) --> Tables
 
     MergeJob -. lock merge_cache_write .- Locks
     ScoresJob -. lock cron_running .- Locks
+    TideJob -. lock tide_cron_running .- Locks
 ```
 
 ## Camadas de acesso ao banco
@@ -76,7 +82,7 @@ Duas formas distintas de falar com o Supabase, escolhidas por caso de uso:
 - **Pool `pg` direto (`lib/db.ts`, bypassa RLS)** — tudo que precisa de escrita em lote ou lógica que não deveria ficar exposta via REST: os cronos, upload de bairros/municípios, e as rotas de relato/sugestão (que fazem sua própria validação de dono/rate-limit em vez de depender só de RLS). Usa a connection string direta do Postgres, não o client REST.
 - **`supabase-js` com `SUPABASE_SERVICE_KEY` (client admin, bypassa RLS via REST)** — usado só pelos endpoints internos de `/sugestoes` (`/api/suggestions/all`, `/api/suggestions/[id]`), que precisam ler/atualizar sugestões de qualquer usuário — a RLS de `user_suggestions` restringe cada um às próprias (ver [Security](Security)).
 
-## Fluxo do cron (5 GitHub Actions)
+## Fluxo do cron (6 GitHub Actions)
 
 O cron de risco foi dividido em 2 partes independentes depois que rodar busca de clima + cálculo de score no mesmo ciclo causou rate-limit em cascata no Open-Meteo sempre que o cache expirava nacionalmente de uma vez:
 
@@ -87,6 +93,7 @@ O cron de risco foi dividido em 2 partes independentes depois que rodar busca de
 3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Roda em loop até drenar todo o backlog elegível (sem teto fixo por execução) e loga um aviso se sobrar mais de 10.000 linhas acima da retenção ao final — corrigido depois de um backlog real de vários dias passar despercebido com o teto antigo. Também apaga do B2 arquivos com mais de 1 ano.
 4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
 5. **`regenerate-neighborhoods-cache.yml`** (diário) — roda `scripts/generate_neighborhoods_cache.ts`, que gera um JSON comprimido (~2MB) com os 28.483 bairros no B2 (`getNeighborhoodsCacheKey()`). Existe porque `update_scores` lendo a tabela `neighborhoods` inteira do Postgres a cada hora sozinho já respondia por uma fração relevante do egress mensal do plano gratuito — ler o cache do B2 elimina essa leitura horária, mantendo só 1 leitura da tabela real por dia.
+6. **`tide-update.yml`** (diário, 03h UTC) — chama `GET /api/cron/tide`, que mantém `tidecheck_cache` atualizado dentro da cota gratuita de 50 requisições/dia do TideCheck (ver seção [Maré](#maré) abaixo). Só este cron chama a API do TideCheck de verdade — o Cron A (`update_scores`) só lê o cache já salvo.
 
 `app/api/cron/scores/route.ts` tenta ler o cache de bairros do B2 primeiro; se a leitura falhar ou vier vazia, cai pro fallback direto no Postgres — um bairro/cidade recém-cadastrado só aparece no cache depois da próxima regeneração diária (ou de um `workflow_dispatch` manual), não imediatamente.
 
@@ -150,7 +157,14 @@ O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre 
 
 ## Maré
 
-Endpoint próprio (`/api/tide`) e cache mensal (`tide_cache`), mas a fonte (CPTEC/INPE) está inativa — todo bairro costeiro recebe `tide_level = 0,5` (neutro) até uma fonte alternativa ser integrada. Ver [Roadmap](Roadmap).
+Fonte primária (CPTEC/INPE, `tide_cache` mensal) segue inativa desde 2018 — todo bairro costeiro caía no `tide_level = 0,5` (neutro) até a integração abaixo.
+
+**TideCheck (tidecheck.com) — implementado e em produção.** 115 cidades costeiras (`cities.tide_code is not null`). Cada cidade tem uma estação própria atribuída uma única vez (`cities.tide_station_id`/`tide_station_type`/`tide_station_distance_km`, raio de busca de 50km) — prioriza estação real da rede **UHSLC** sobre ponto do modelo global **FES2022** quando as duas existem no raio. `scripts/one-off`-style cron (`app/api/cron/tide/route.ts`) roda 1x/dia às 03h UTC:
+
+1. Atribui estação pras cidades que ainda não têm (custa 1 requisição cada).
+2. Reabastece `tidecheck_cache` das cidades cuja série de maré prevista está perto de vencer.
+
+Diferente do plano original (1 requisição/cidade/dia), cada busca traz a série prevista de **~10 dias inteira** (não só o ponto atual) — o nível "agora" é sempre interpolado da série já em cache, sem chamada de rede nenhuma. Isso faz o regime permanente precisar de só ~13-15 cidades/dia (bem dentro da cota de 50/dia), mesmo com 115 cidades cadastradas. `lib/cptec.ts` (`getTideLevelCacheOnly`, usada pelo Cron A) e `getTideLevel` (usada fora de cron) leem `tidecheck_cache` só como cache — nenhuma delas chama a API do TideCheck diretamente. Sem cache válido pra uma cidade ainda, o fallback continua sendo o neutro (0,5). Ver [Database](Database) e [Score Model](Score-Model).
 
 ## Carregamento do mapa por viewport
 

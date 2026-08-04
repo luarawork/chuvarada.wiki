@@ -5,7 +5,7 @@ Supabase (Postgres gerenciado). Todas as tabelas com escrita em lote (upload de 
 ## Tabelas
 
 ### cities — 5.570 municípios (27 estados, Brasil inteiro)
-`id`, `name`, `state`, `lat`, `lng`, `tide_code`, `data_level` (full/partial/minimal), `active`, `created_at`
+`id`, `name`, `state`, `lat`, `lng`, `tide_code`, `data_level` (full/partial/minimal), `active`, `created_at`, `tide_station_id`/`tide_station_type`/`tide_station_distance_km` (migração 038 — estação do TideCheck atribuída à cidade, ver abaixo)
 
 Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 - **full** (3): Salvador, Recife, Natal — bairro real + hidrografia municipal própria combinada com a BHO nacional.
@@ -28,8 +28,13 @@ Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 ### risk_events — eventos notáveis (início/fim de período num nível)
 `id`, `neighborhood_id`, `level`, `peak_score`, `started_at`, `ended_at`, `confirmed`
 
-### tide_cache — cache mensal da tábua de maré por cidade
+### tide_cache — cache mensal da tábua de maré por cidade (CPTEC)
 `id`, `city_id`, `month`, `year`, `data` (jsonb), `cached_at`
+
+### tidecheck_cache — cache da série de maré prevista por cidade (TideCheck, migração 038)
+`city_id` (chave primária), `station_id`, `station_type` (`uhslc`/`fes2022`), `height_min`, `height_max`, `time_series` (jsonb, ~961 pontos de 15 em 15min cobrindo ~10 dias), `fetched_at`, `series_ends_at`
+
+Uma linha por cidade (upsert, não histórico) — diferente de `tide_cache`, guarda a série prevista inteira, não só a leitura do momento da busca. `getTideLevelCacheOnly`/`getTideLevel` (`lib/cptec.ts`) interpolam o nível "agora" a partir de `time_series` a cada leitura, sem chamar a API — só `app/api/cron/tide/route.ts` grava aqui. `series_ends_at` é o que o cron usa pra saber quais cidades precisam de reabastecimento (ver [Architecture](Architecture)).
 
 ### weather_cache — cache de clima por célula geográfica (~5km)
 `id`, `city_id`, `lat`, `lng` (coordenada da célula, migração 009 — antes era 1 clima por cidade inteira), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h`, `rain_source`, `weather_source` (migração 013/017 — qual camada do fallback), `wind_speed`, `wind_direction`, `humidity`, `pressure`, `fetched_at`
@@ -111,7 +116,7 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 
 ## RLS
 
-- **Leitura pública** (`select using (true)`): `cities`, `neighborhoods`, `risk_scores`, `risk_events`, `tide_cache`, `weather_cache`, `merge_cache`, `historical_events`, `municipalities`.
+- **Leitura pública** (`select using (true)`): `cities`, `neighborhoods`, `risk_scores`, `risk_events`, `tide_cache`, `tidecheck_cache`, `weather_cache`, `merge_cache`, `historical_events`, `municipalities`.
 - **Leitura pública condicional**: `user_reports` — só `status='active'` (`reports_owner_read`, migração 028, dá ao dono acesso aos próprios relatos independente do status, pra listar em `/perfil`).
 - **Escrita anônima permitida, leitura restrita/nenhuma**: `user_suggestions` (`suggestions_anyone_insert` + `suggestions_owner_read` — só o autor vê a própria sugestão), `user_reports` (`reports_anyone_insert` + `reports_owner_update`).
 - **Sem policy de leitura nenhuma** (RLS habilitado, mas nenhuma policy de select — inacessível via REST pra qualquer chamador client-side): `report_reactions` desde a correção do achado crítico C1 da auditoria de segurança (a policy `reactions_public_read` expunha `user_id`/`ip_hash` de qualquer usuário publicamente — ver [Security](Security)).
@@ -184,3 +189,4 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 | 035 | `035_db_size_function.sql` | Função `get_db_size()` (`security definer`, `grant execute` pra `anon`) — tamanho do banco por tabela via REST, usada pelo monitoramento diário |
 | 036 | `036_push_subscriptions.sql` | Tabela `push_subscriptions` + índice GIN em `neighborhood_ids` + RLS (`push_sub_owner`) |
 | 037 | `037_merge_cache_stale_detection.sql` | Coluna `last_changed_at` em `merge_cache` + índice — base da salvaguarda contra MERGE estagnado (ver [Architecture](Architecture) e [Score Model](Score-Model)) |
+| 038 | `038_tidecheck_cache.sql` | Colunas `tide_station_id`/`tide_station_type`/`tide_station_distance_km` em `cities` + tabela `tidecheck_cache` + RLS — integração com a API do TideCheck (ver [Architecture](Architecture)) |
