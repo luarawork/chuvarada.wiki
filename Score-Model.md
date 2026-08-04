@@ -95,16 +95,19 @@ A BHO/ANA (`geoft_bho_curso_dagua.gpkg`) tem duas colunas não usadas antes: `nu
 
 Degradê suave em vez de degraus abruptos (66% dos trechos nacionais caem entre ordem 4 e 6) — **sem validação de hidrólogo**, mesma ressalva da calibração regional acima.
 
-### Impacto medido (RN e RS)
+### Impacto medido
 
-| Estado | Bairros | Saturados (≥0,999) antes → depois | Média antes → depois |
-|---|---|---|---|
-| RN | 375 | 60,0% → 0,3% | 0,934 → 0,839 |
-| RS | 3.596 | 81,9% → 0,2% | 0,971 → 0,700 |
+Simulado primeiro em RN e RS (3.971 bairros), depois aplicado nos outros 25 estados + DF (24.512 bairros) — 28.483 no total, cobertura nacional completa.
 
-Casos de validação continuam fazendo sentido com os novos valores: em Natal, os bairros do evento real de alagamento (Candelária 0,77, Cidade da Esperança 0,80, Capim Macio 0,74, Ponta Negra 0,74, Potengi 0,89) saem da saturação mas seguem altos — condizente com o estuário do Potengi, um rio de porte real. Em Santa Maria, os bairros da evacuação real do Vacacaí-Mirim (Camobi 0,69, Km Três 0,74, Campestre do Menino Deus 0,74) ficam numa faixa moderado-alta — nem zerados, nem no teto artificial de antes.
+| Escopo | Bairros | Saturados (≥0,999) antes → depois |
+|---|---|---|
+| RN | 375 | 60,0% → 0,3% |
+| RS | 3.596 | 81,9% → 0,2% |
+| Brasil (27 estados + DF) | 28.483 | ~99% → 0,1% (36 bairros) |
 
-**Status**: aplicado em RN e RS (3.971 bairros). Brasil inteiro ainda pendente — ver [Roadmap](Roadmap) e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md).
+Casos de validação continuam fazendo sentido com os novos valores: em Natal, os bairros do evento real de alagamento (Candelária 0,77, Cidade da Esperança 0,80, Capim Macio 0,74, Ponta Negra 0,74, Potengi 0,89) saem da saturação mas seguem altos — condizente com o estuário do Potengi, um rio de porte real. Em Santa Maria, os bairros da evacuação real do Vacacaí-Mirim (Camobi 0,69, Km Três 0,74, Campestre do Menino Deus 0,74) ficam numa faixa moderado-alta — nem zerados, nem no teto artificial de antes. Nacionalmente, os bairros mais próximos de rio nas 5 capitais de referência também fazem sentido: Porto Alegre 0,999, Salvador 0,996, Recife 0,994, Belém ~0,87, Manaus ~0,87 (as duas últimas mais baixas, plausível já que o raio de busca de 22km pode não alcançar o leito principal do Amazonas a partir de todos os centroides).
+
+**Status**: aplicado nacionalmente (28.483 bairros, 27 estados + DF) — ver [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md).
 
 ## Previsão de score pros próximos 7 dias
 
@@ -147,7 +150,7 @@ Usada em `/analise` pra comparar o nível calculado pelo modelo com a gravidade 
 - Eventos convectivos muito localizados podem ser subestimados pela grade de ~10km do MERGE — no caso de Natal o MERGE capturou bem, mas isso não garante captura de todo evento sub-grade.
 - A validação histórica (`historical_events`) existe (55 eventos importados) mas não tem granularidade por bairro suficiente pra uma validação estatística sistemática — os casos acima são validação qualitativa pontual, não backtesting em escala.
 - A estrutura de pesos por região existe (`lib/scoreConfig.ts`, ver acima), mas os valores ainda são idênticos entre elas — na prática, o mesmo conjunto de pesos ainda serve tanto pra chuva convectiva (padrão do Nordeste) quanto pra chuva frontal (padrão do Sul), até a calibração de fato acontecer.
-- Os pesos por ordem de Strahler do `hydro_proximity` reprocessado (ver acima) também não têm validação de hidrólogo — degradê definido por julgamento a partir da distribuição real dos dados, não calibração formal. E o reprocessamento em si só cobre RN e RS até agora — o resto do país ainda usa o `hydro_proximity` antigo (saturado).
+- Os pesos por ordem de Strahler do `hydro_proximity` reprocessado (ver acima) também não têm validação de hidrólogo — degradê definido por julgamento a partir da distribuição real dos dados, não calibração formal. O reprocessamento já cobre o Brasil inteiro, mas validação contra evento real só existe pra RN e RS — o resto do país foi conferido só por plausibilidade geográfica, não contra um caso de alagamento documentado.
 
 ### Por tipo de evento
 - Cheias sazonais de rio (Pantanal, Amazônia): o modelo não foi projetado pra esse padrão — a cheia chega meses depois da chuva que a causou, não é capturável pela arquitetura atual.

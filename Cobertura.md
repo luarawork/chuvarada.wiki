@@ -41,6 +41,8 @@ Estado atual da cobertura geográfica e de dados do Chuvarada — cobertura naci
 
 Critério recalculado — a versão anterior (hardcoded pras 3 primeiras cidades da expansão inicial) não refletia mais o quanto do pipeline (`terrain_slope` via SRTM, `hydro_proximity` via BHO) já está de fato populado nacionalmente, deixando praticamente todo o país em `minimal` mesmo onde o dado real já era bom.
 
+**`hydro_proximity` agora usa ordem de Strahler ponderada em todo o Brasil** (27 estados + DF, 28.483 bairros — ver [Score Model](Score-Model) e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md)), não mais distância bruta a qualquer curso d'água. `data_level` é uma coluna gravada em `cities`, não recalculada automaticamente — o limiar "`hydro_proximity` médio >0,70" abaixo foi o critério usado quando o breakdown 10/870/4.690 foi gerado, com o `hydro_proximity` antigo (saturado). Como os valores mudaram bastante com o reprocessamento (saturação nacional caiu de ~99% pra 0,1%), esse breakdown pode não bater mais se o critério for rodado de novo — não recalculado aqui por estar fora do escopo desta atualização.
+
 | Nível | Cidades | Critério |
 |---|---:|---|
 | `full` | 10 | Hidrografia local processada (não só BHO nacional) **e** `terrain_slope` real em >95% dos bairros **e** >80% dos bairros com nome real (`name_source='bairro'`, não distrito) |
