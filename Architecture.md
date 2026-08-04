@@ -119,6 +119,8 @@ Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha qua
 
 O `UPSERT` também não usa mais `RETURNING id` — a cláusula só servia pra contar quantas linhas foram inseridas/alteradas no log (`len(result)`), e trazer de volta 1 UUID por linha alterada em cada lote de 500 tinha um custo de egress real. `conn.row_count` (API nativa do `pg8000`) lê a mesma contagem direto do command tag que o Postgres já devolve (`"INSERT 0 N"`), sem transferir nenhuma linha de dado de volta — mesmo resultado, sem o tráfego extra.
 
+Egress do Supabase após essas otimizações (cache de bairros no B2 + remoção do `RETURNING id`, somado à remoção anterior da coluna `geometry` bruta): ~150-200MB/dia, redução de ~90% em relação ao pico de ~2GB/dia antes dessas otimizações. Fonte: dashboard Supabase, agosto/2026.
+
 ### Salvaguarda contra MERGE estagnado
 
 O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre que **qualquer** coluna monitorada muda, inclusive `is_near_neighborhood` sozinho — então uma célula pode parecer "fresca" pelo teto normal de atualidade (`MERGE_MAX_AGE_HOURS`) mesmo com `rain_72h`/`rain_peak_3h` travados há dias, sem chuva nenhuma mudando de verdade. Pra cobrir esse caso, `merge_cache` tem uma coluna separada, `last_changed_at`, que só avança quando `rain_72h` OU `rain_peak_3h` mudam de verdade. `getBestRainData()` (`lib/weather.ts`) trata uma célula com `last_changed_at` parado há mais de 24h como não confiável e usa a Open-Meteo sozinha, em vez de reforçar um valor travado — ver [Score Model](Score-Model) pro caso real que motivou essa salvaguarda. `app/api/cron/scores/route.ts` conta e loga quantas células ficam nesse estado a cada rodada.
