@@ -69,6 +69,43 @@ A correção adiciona `merge_cache.last_changed_at`, uma coluna separada que só
 
 `app/api/cron/scores/route.ts` (Cron A) loga quantas células ficaram estagnadas em cada rodada e devolve esse número no campo `stagnant_merge_cells` da resposta do endpoint.
 
+## Reprocessamento de hydro_proximity com ordem de Strahler
+
+`hydro_proximity` era calculado tratando todo curso d'água da BHO/ANA com o mesmo peso (`unary_union` de toda a hidrografia, `scripts/python/process_bho.py`) — resultado: a variável ficava saturada perto de 1,0 pra 99% dos bairros do país, sem discriminar bairro perto de um rio de verdade de bairro perto só de um córrego urbano qualquer. Isso impedia inclusive distinguir mecanismo de inundação fluvial de alagamento urbano (ver [Roadmap](Roadmap)).
+
+A BHO/ANA (`geoft_bho_curso_dagua.gpkg`) tem duas colunas não usadas antes: `nuordemcda` (ordem hierárquica do trecho) e `nuareabacc` (área de bacia contribuinte, km²). Novo script `scripts/python/process_bho_strahler.py` usa as duas pra ponderar: pra cada bairro, `score = max(peso_da_ordem × (1 − distância_normalizada))` entre todos os trechos de rio num raio de 0,2° (~22km) — o bairro herda o score do melhor trecho no raio, não só do mais próximo.
+
+**Achado importante**: `nuordemcda` está na direção OPOSTA da convenção clássica de Strahler. Nos dados reais (2.751.685 trechos nacionais), ordem 1 = tronco principal de maior porte (mediana de 4,3km² de área de bacia, com trechos individuais chegando a 5,9 milhões de km²), e a área de bacia cai monotonicamente até ordem 13 (mediana de 0,048km², cabeceira mínima) — confirmado comparando `nuareabacc` por ordem no dataset inteiro. A documentação pública da ANA nomeia o conceito equivalente como `CDA_NU_ORDEM`, mas não deixa essa inversão óbvia — só ficou clara inspecionando os dados reais.
+
+### Pesos por ordem (direção corrigida — ordem 1 = maior porte)
+
+| Ordem | Peso | % dos trechos nacionais |
+|---|---|---|
+| 1 | 1,00 | 0,11% |
+| 2 | 0,90 | 1,59% |
+| 3 | 0,75 | 7,79% |
+| 4 | 0,60 | 18,12% |
+| 5 | 0,45 | 24,84% |
+| 6 | 0,35 | 22,85% |
+| 7 | 0,25 | 15,11% |
+| 8 | 0,15 | 6,96% |
+| 9 | 0,10 | 2,16% |
+| ≥10 | 0,08 | 0,46% |
+| nulo | 0,30 (neutro) | — |
+
+Degradê suave em vez de degraus abruptos (66% dos trechos nacionais caem entre ordem 4 e 6) — **sem validação de hidrólogo**, mesma ressalva da calibração regional acima.
+
+### Impacto medido (RN e RS)
+
+| Estado | Bairros | Saturados (≥0,999) antes → depois | Média antes → depois |
+|---|---|---|---|
+| RN | 375 | 60,0% → 0,3% | 0,934 → 0,839 |
+| RS | 3.596 | 81,9% → 0,2% | 0,971 → 0,700 |
+
+Casos de validação continuam fazendo sentido com os novos valores: em Natal, os bairros do evento real de alagamento (Candelária 0,77, Cidade da Esperança 0,80, Capim Macio 0,74, Ponta Negra 0,74, Potengi 0,89) saem da saturação mas seguem altos — condizente com o estuário do Potengi, um rio de porte real. Em Santa Maria, os bairros da evacuação real do Vacacaí-Mirim (Camobi 0,69, Km Três 0,74, Campestre do Menino Deus 0,74) ficam numa faixa moderado-alta — nem zerados, nem no teto artificial de antes.
+
+**Status**: aplicado em RN e RS (3.971 bairros). Brasil inteiro ainda pendente — ver [Roadmap](Roadmap) e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md).
+
 ## Previsão de score pros próximos 7 dias
 
 `lib/riskForecast.ts` roda o mesmo `calculateScore()` uma vez por dia, usando a previsão diária de chuva da Open-Meteo (`getDailyRainForecast`) em vez de dado observado — vento/umidade/pressão entram como valores neutros fixos, então só a chuva prevista muda o resultado de um dia pro outro. `tide_level` usado é `0,5` fixo se o município tem `tide_code`, senão `null` (nunca o valor real do dia, que não existe pra data futura) — por isso a regra 2 de crítico automático nunca dispara numa previsão futura. Cada dia carrega uma `confidence` que decai linearmente de 1,0 (hoje) a 0,4 (dia 7), refletindo que a incerteza meteorológica cresce com o horizonte de previsão. Consumido por `GET /api/forecast/[neighborhoodId]` (ver [APIs](APIs)) e exibido na aba "Próximos dias" do painel de bairro (ver [Features](Features)).
@@ -110,6 +147,7 @@ Usada em `/analise` pra comparar o nível calculado pelo modelo com a gravidade 
 - Eventos convectivos muito localizados podem ser subestimados pela grade de ~10km do MERGE — no caso de Natal o MERGE capturou bem, mas isso não garante captura de todo evento sub-grade.
 - A validação histórica (`historical_events`) existe (55 eventos importados) mas não tem granularidade por bairro suficiente pra uma validação estatística sistemática — os casos acima são validação qualitativa pontual, não backtesting em escala.
 - A estrutura de pesos por região existe (`lib/scoreConfig.ts`, ver acima), mas os valores ainda são idênticos entre elas — na prática, o mesmo conjunto de pesos ainda serve tanto pra chuva convectiva (padrão do Nordeste) quanto pra chuva frontal (padrão do Sul), até a calibração de fato acontecer.
+- Os pesos por ordem de Strahler do `hydro_proximity` reprocessado (ver acima) também não têm validação de hidrólogo — degradê definido por julgamento a partir da distribuição real dos dados, não calibração formal. E o reprocessamento em si só cobre RN e RS até agora — o resto do país ainda usa o `hydro_proximity` antigo (saturado).
 
 ### Por tipo de evento
 - Cheias sazonais de rio (Pantanal, Amazônia): o modelo não foi projetado pra esse padrão — a cheia chega meses depois da chuva que a causou, não é capturável pela arquitetura atual.

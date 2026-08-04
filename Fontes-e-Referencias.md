@@ -68,6 +68,8 @@ Documentação das fontes de dados usadas no modelo de risco:
 | Hidrografia de Sergipe | SERhidro/SEMAC | Rede hídrica estadual | [serhidro.semac.se.gov.br](https://serhidro.semac.se.gov.br) |
 | Drenagem da Paraíba | AESA | Drenagem principal e rios da PB | [geoportal.aesa.pb.gov.br](https://geoportal.aesa.pb.gov.br) |
 
+**Nota sobre a coluna `nuordemcda` da BHO**: a documentação pública da ANA (catálogo de metadados) nomeia o conceito de ordem hierárquica do trecho como `CDA_NU_ORDEM` — mas o GeoPackage `geoft_bho_curso_dagua.gpkg` exportado usa nomenclatura interna curta (`nuordemcda`, `nuareabacc` pra área de bacia), confirmada só inspecionando o arquivo real, não a documentação. Usada pra reprocessar `hydro_proximity` — ver [Score Model](Score-Model).
+
 ---
 
 ## Referências sobre modelagem hidrológica simplificada

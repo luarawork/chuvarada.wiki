@@ -84,7 +84,7 @@ O cron de risco foi dividido em 2 partes independentes depois que rodar busca de
    - `update_merge`: roda `scripts/python/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
    - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que lê os bairros do cache no B2 (ver abaixo) e recalcula `risk_scores` pra todos eles a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
 2. **`weather-update.yml`** (a cada 30min) — chama `GET /api/cron/weather`, que atualiza `weather_cache` aos poucos, em lotes pequenos, desacoplado do cron de scores de propósito.
-3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Também apaga do B2 arquivos com mais de 1 ano.
+3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Roda em loop até drenar todo o backlog elegível (sem teto fixo por execução) e loga um aviso se sobrar mais de 10.000 linhas acima da retenção ao final — corrigido depois de um backlog real de vários dias passar despercebido com o teto antigo. Também apaga do B2 arquivos com mais de 1 ano.
 4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
 5. **`regenerate-neighborhoods-cache.yml`** (diário) — roda `scripts/generate_neighborhoods_cache.ts`, que gera um JSON comprimido (~2MB) com os 28.483 bairros no B2 (`getNeighborhoodsCacheKey()`). Existe porque `update_scores` lendo a tabela `neighborhoods` inteira do Postgres a cada hora sozinho já respondia por uma fração relevante do egress mensal do plano gratuito — ler o cache do B2 elimina essa leitura horária, mantendo só 1 leitura da tabela real por dia.
 
@@ -117,6 +117,8 @@ O bbox nacional gera ~167 mil células por execução, mas só uma fração fica
 
 Separado disso, o `UPSERT` do `fetch_merge_cptec.py` só reescreve uma linha quando algum valor muda de verdade (`WHERE merge_cache.rain_72h IS DISTINCT FROM excluded.rain_72h OR ...`) — como o cron roda de hora em hora mas o produto MERGE DAILY só publica 1x/dia, a maioria das ~167 mil células teria o mesmo valor de uma hora pra outra; sem essa condição, o Postgres gerava uma tupla morta por célula a cada execução, e o autovacuum nem sempre dava conta do ritmo num plano de recursos limitados — foi a principal causa de o banco encher mais rápido do que o esperado mesmo com a retenção correta.
 
+O `UPSERT` também não usa mais `RETURNING id` — a cláusula só servia pra contar quantas linhas foram inseridas/alteradas no log (`len(result)`), e trazer de volta 1 UUID por linha alterada em cada lote de 500 tinha um custo de egress real. `conn.row_count` (API nativa do `pg8000`) lê a mesma contagem direto do command tag que o Postgres já devolve (`"INSERT 0 N"`), sem transferir nenhuma linha de dado de volta — mesmo resultado, sem o tráfego extra.
+
 ### Salvaguarda contra MERGE estagnado
 
 O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre que **qualquer** coluna monitorada muda, inclusive `is_near_neighborhood` sozinho — então uma célula pode parecer "fresca" pelo teto normal de atualidade (`MERGE_MAX_AGE_HOURS`) mesmo com `rain_72h`/`rain_peak_3h` travados há dias, sem chuva nenhuma mudando de verdade. Pra cobrir esse caso, `merge_cache` tem uma coluna separada, `last_changed_at`, que só avança quando `rain_72h` OU `rain_peak_3h` mudam de verdade. `getBestRainData()` (`lib/weather.ts`) trata uma célula com `last_changed_at` parado há mais de 24h como não confiável e usa a Open-Meteo sozinha, em vez de reforçar um valor travado — ver [Score Model](Score-Model) pro caso real que motivou essa salvaguarda. `app/api/cron/scores/route.ts` conta e loga quantas células ficam nesse estado a cada rodada.
@@ -131,6 +133,10 @@ O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre 
 ## Pesos do modelo por região
 
 `calculateScore()` (`lib/score.ts`) recebe o estado do bairro e busca os pesos da região correspondente em `lib/scoreConfig.ts` (5 regiões: nordeste/sul/sudeste/centro-oeste/norte) em vez de usar uma constante fixa — estrutura pronta pra calibração regional futura, embora os valores ainda sejam idênticos entre regiões hoje. Ver [Score Model](Score-Model) pro detalhe completo.
+
+## Reprocessamento de hydro_proximity com ordem de Strahler
+
+`scripts/python/process_bho_strahler.py` (novo, complementar a `process_bho.py`) recalcula `hydro_proximity` ponderando pela ordem de Strahler (`nuordemcda`) e área de bacia contribuinte (`nuareabacc`) da BHO/ANA, em vez de tratar todo curso d'água com o mesmo peso — o cálculo original (`unary_union` de toda a hidrografia) deixava a variável saturada perto de 1,0 pra 99% dos bairros do país. Aplicado em RN e RS até agora; Brasil inteiro pendente. Ver [Score Model](Score-Model) pro detalhe dos pesos e do impacto medido, e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md) pra decisão completa.
 
 ## Camadas de fallback de clima
 
