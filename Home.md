@@ -27,15 +27,15 @@ Ver [Cobertura](Cobertura) para o detalhamento por estado e por nível de dado.
 
 Previsão de risco pros próximos 7 dias por bairro, favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/negação de outros usuários), sugestões, comparação relatos-vs-modelo, PWA instalável — ver [Features](Features) pra lista completa. Pra como as peças se encaixam por trás (fluxo de dados, cron, rate limiting), ver [Architecture](Architecture).
 
-A atualização a cada hora é 100% automatizada por 5 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco, regeneração diária do cache de bairros no B2) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
+A atualização a cada hora é 100% automatizada por 6 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco, regeneração diária do cache de bairros no B2, atualização diária de maré via TideCheck) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
 
 ## O que ainda falta
 
-Ampliar a cobertura de testes automatizados (39 testes hoje, cobrindo modelo de risco/relatos/alinhamento/previsão/salvaguarda de MERGE estagnado — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
+Ampliar a cobertura de testes automatizados (48 testes hoje, cobrindo modelo de risco/relatos/alinhamento/previsão/salvaguarda de MERGE estagnado/regressões de UI — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
 
 ## Limitações conhecidas
 
-- **Maré**: CPTEC fora do ar — fallback neutro (0,5) em todo o país, independente de o município ter `tide_code` cadastrado ou não.
+- **Maré**: CPTEC fora do ar desde 2018, substituído pela TideCheck API (UHSLC real ou FES2022 modelo). Rollout em andamento: 32 das 115 cidades costeiras já com estação atribuída (9 com estação real); o restante ainda cai no fallback neutro (0,5) até o cron diário terminar de atribuir — ver [Roadmap](Roadmap) e [ADR-009](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-009-tidecheck-integration.md).
 - **São Paulo, Campinas e Sorocaba**: usam distrito em vez de bairro — o Censo 2022 do IBGE não preenche `NM_BAIRRO` pra esses 3 municípios (confirmado também no GeoSampa, portal da própria Prefeitura de SP).
 - **Eventos convectivos sub-grade** podem ser subestimados pelo MERGE (grade de ~10km) — validado que captura bem eventos como o de Natal, mas é uma limitação teórica que permanece.
 - **Amazônia (AM, PA, RR, AP, AC, RO, parte de MT)**: o modelo foi projetado para alagamento urbano por chuva intensa; cheias sazonais dos rios amazônicos (que chegam meses depois da chuva, padrão de subida/descida do nível ao longo do ano) não são capturáveis com a arquitetura atual — `data_level='minimal'` nesses estados reflete essa limitação, não falta de bairros mapeados.
@@ -57,7 +57,7 @@ Ampliar a cobertura de testes automatizados (39 testes hoje, cobrindo modelo de 
 - [Score Model](Score-Model) — variáveis, pesos, regras de crítico automático
 - [Cobertura](Cobertura) — cobertura geográfica e de dados, por estado
 - [Security](Security) — modelo de segurança atual (RLS, rate limiting, autenticação de cron)
-- [Testing](Testing) — suíte automatizada (39 testes) e práticas de verificação manual
+- [Testing](Testing) — suíte automatizada (48 testes) e práticas de verificação manual
 - [Roadmap](Roadmap) — o que falta, por prioridade
 - [Fontes e Referências](Fontes-e-Referencias) — fontes usadas no modelo, validações contra eventos reais, contexto climático
 

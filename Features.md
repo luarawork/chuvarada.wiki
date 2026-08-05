@@ -16,7 +16,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 ## Painel de detalhe do bairro
 
 - Ao clicar num bairro: score atual, nível, fatores de risco (breakdown das variáveis que entraram no cálculo, com barra colorida pelo nível do bairro), gráfico de histórico recente do score.
-- Duas abas de previsão: **Próximas horas** (clima hora a hora, ~12h) e **Próximos dias** (aba padrão — risco de alagamento previsto pros próximos 7 dias por bairro, com nível de confiança decrescente por dia, ver [Score Model](Score-Model) e [APIs](APIs) pro endpoint `GET /api/forecast/[neighborhoodId]`).
+- Duas abas de previsão: **Próximas horas** (clima hora a hora, ~12h — chuva fraca abaixo de 1mm mostra "<1mm" em vez de arredondar pra "0mm") e **Próximos dias** (aba padrão — risco de alagamento previsto pros próximos 7 dias por bairro, com nível de confiança decrescente por dia, ver [Score Model](Score-Model) e [APIs](APIs) pro endpoint `GET /api/forecast/[neighborhoodId]`).
 - Indicação visual quando o bairro é uma aproximação por distrito/subdistrito administrativo (não tem nome de bairro real no Censo).
 
 ## Busca
@@ -59,8 +59,8 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 - Comparação entre os relatos da comunidade e o que o modelo calculou pro mesmo local/período — a forma mais direta de ver se o modelo está acertando na prática, não só em teste sintético.
 - Protegida por senha (`ADMIN_PASSWORD`) — ver [Security](Security) pro recorte exato de o que fica atrás da senha.
 - Filtros por Brasil inteiro, região (Norte/Nordeste/Sudeste/Sul/Centro-Oeste) ou estado individual, com intervalo de datas.
-- Cards de métrica clicáveis (Total de relatos, Divergências encontradas, Eventos críticos, Cobertura de dados) expandem um painel de detalhe na própria página — lista paginada de relatos, tabela de divergências ordenada por gravidade, episódios críticos agrupados por bairro com duração, e cobertura por estado. O card de Usuários ativos rola até a seção já existente em vez de duplicar.
-- Usuários mais ativos no período, com taxa de confirmação da comunidade.
+- Cards de métrica clicáveis (Total de relatos, Divergências encontradas, Eventos críticos, Cobertura de dados) expandem um painel de detalhe na própria página — lista paginada de relatos, tabela de divergências ordenada por gravidade, episódios críticos agrupados por bairro com duração, e cobertura por estado. O card de Usuários ativos rola até a seção já existente em vez de duplicar. "Cobertura de dados" mede % de cidades ativas com score calculado (`city_risk_summary`) — mesma definição usada na tabela expandida por estado.
+- Usuários mais ativos no período, com taxa de confirmação da comunidade — o card "Taxa média de confirmação" só mostra percentual com 5 ou mais relatos com reação; abaixo disso mostra "—" pra não sugerir precisão estatística que a amostra não sustenta.
 - Bairros com mais eventos críticos no período selecionado.
 
 ## `/como-funciona`
@@ -84,4 +84,4 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 ## Transparência sobre limitações
 
-- O rodapé e a página `/como-funciona` admitem abertamente o que o modelo não cobre (sem dado de bueiro/galeria pluvial, maré em fallback neutro, distrito em vez de bairro em algumas cidades) — ver [Cobertura](Cobertura) pro detalhamento completo.
+- O rodapé e a página `/como-funciona` admitem abertamente o que o modelo não cobre (sem dado de bueiro/galeria pluvial, maré em rollout parcial via TideCheck — ver [Home](Home) —, distrito em vez de bairro em algumas cidades) — ver [Cobertura](Cobertura) pro detalhamento completo.

@@ -11,7 +11,7 @@ npm test           # rodar uma vez
 npm run test:watch # modo watch (re-roda ao salvar)
 ```
 
-### Cobertura atual — 39 testes em 5 arquivos
+### Cobertura atual — 48 testes em 5 arquivos
 
 | Arquivo | O que cobre |
 |---|---|
@@ -32,6 +32,8 @@ Todo bug encontrado em produção deve ganhar um teste de regressão antes de se
 - **`mergeNewerScores`**: score antigo sobrescrevia novo via Realtime → score mais recente sempre vence por `calculated_at`
 - **`getAlignment`**: Crítico+Grave aparecia como "Diverge levemente" → mapeamento explícito por par de categorias
 - **MERGE estagnado** (Naviraí/Itaquiraí): `rain_72h`/`rain_peak_3h` travados por dias com `fetched_at` "fresco" → `getBestRainData()` prioriza Open-Meteo quando `last_changed_at` passa de 24h (ver [Score Model](Score-Model))
+- **`rainLabel`** (`HourlyForecast.tsx`): chuva fraca real (0,1-0,49mm) aparecia como "0mm" → valores abaixo de 1mm mostram "<1mm" em vez de arredondar pra zero com a unidade
+- **Métricas de `/analise`**: "Cobertura de dados" media `data_level='full'` (~0%) divergindo da própria tabela expandida (~100%) → unificado pra medir cobertura de score (`city_risk_summary`) nos dois lugares; "Taxa média de confirmação" mostrava percentual com 1 único relato → exige 5+ relatos com reação, senão mostra "—" (`formatTaxaConfirmacao`, `lib/analiseMetrics.ts`)
 
 ### O que ainda não tem cobertura automatizada
 
