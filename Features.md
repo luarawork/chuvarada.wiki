@@ -4,12 +4,12 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 ## Mapa de risco
 
-- Mapa do Brasil inteiro (Leaflet + tiles CartoDB Dark Matter), com 3 modos que trocam automaticamente conforme o zoom:
+- Mapa do Brasil inteiro (Leaflet + tiles CartoDB, Voyager por padrão), com 3 modos que trocam automaticamente conforme o zoom:
   - **Heatmap** (zoom < 7): 1 polígono municipal bem translúcido por cidade, colorido pelo pior nível entre seus bairros.
   - **Município** (zoom 7–10): mesmos polígonos, mais opacos, com tooltip de nome/nível no hover.
   - **Bairro** (zoom ≥ 10): polígonos de bairro reais — clicar abre o painel de detalhe.
 - Cores por nível: verde (normal), amarelo (atenção), vermelho (crítico) — ver [Score Model](Score-Model) pros limiares.
-- Alternância de camada de mapa: "Modo Padrão" (Dark Matter, tema escuro do app) e "Modo Rua" (CartoDB Voyager, mais claro e com mais detalhe de rua) — útil na hora de marcar um relato com precisão. Entrar no modo de relato troca automaticamente pro Modo Rua (o tema escuro dificulta reconhecer ruas/referências pra marcar o local exato) e volta pro Modo Padrão ao sair — a menos que a pessoa já tenha trocado de camada manualmente durante o relato, caso em que a escolha dela é respeitada.
+- Alternância de camada de mapa: "Modo Rua" (CartoDB Voyager, tema claro — abre por padrão) e "Modo Padrão" (Dark Matter, tema escuro, disponível como opção). Entrar no modo de relato força o Modo Rua (útil se a pessoa tiver trocado manualmente pro tema escuro, que dificulta reconhecer ruas/referências pra marcar o local exato) e volta pro Modo Rua ao sair — a menos que a pessoa já tenha trocado de camada manualmente durante o relato, caso em que a escolha dela é respeitada.
 - Atualização em tempo real via Supabase Realtime: bairros visíveis recalculados pelo cron aparecem com a cor nova sem precisar recarregar a página.
 - Sem controle de zoom (+/-) no mobile — a pinça já é nativa lá, e o controle só ocuparia espaço disputando canto com outros botões. Aparece normalmente no desktop.
 
