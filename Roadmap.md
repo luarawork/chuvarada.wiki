@@ -25,6 +25,7 @@ O que falta, organizado por urgência. Reflete o estado real do projeto — iten
 - **Shapefile de bairro real para São Paulo, Campinas e Sorocaba** — sem fonte pública disponível hoje; reavaliar se uma fonte oficial surgir.
 - **Hidrografia local do Ceará (IPECE)** — geoportal inacessível durante toda a tentativa, nunca chegou a ser baixada.
 - **Hidrografia local do Rio de Janeiro (INEA)** — inacessível em 4 tentativas por caminhos diferentes (portal estadual da água fora do ar, INEA com erro de certificado SSL, FTP do IBGE só com arquivo monolítico de 1-2GB de todos os temas juntos, serviço ArcGIS leve que trava em qualquer consulta). Minas Gerais foi integrada com sucesso no mesmo esforço (IGAM/IDE-Sisema via WFS); RJ segue pendente, múltiplas tentativas sem sucesso — reavaliar se o INEA ou o IBGE mudarem a forma de publicar o dado.
+- **`soil_moisture` — umidade do solo (Open-Meteo)**: variável com maior impacto potencial identificado na pesquisa de eventos hidrológicos (09/08/2026). O mesmo evento de chuva pode gerar enchente de 15 anos ou de 100 anos dependendo da saturação prévia do solo. Open-Meteo já fornece `soil_moisture_0_to_7cm` e outras 4 profundidades — mesma API já integrada ao app. É o pilar central da metodologia Flash Flood Guidance (NWS/NOAA). Requer calibração de limiares por região antes de integrar ao modelo. Caso de referência: enchentes na Zona da Mata Mineira (fev/2026).
 
 ## Investigações concluídas recentemente
 
