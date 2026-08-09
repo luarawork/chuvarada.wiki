@@ -31,7 +31,7 @@ A atualização a cada hora é 100% automatizada por 6 GitHub Actions (MERGE + s
 
 ## O que ainda falta
 
-Ampliar a cobertura de testes automatizados (48 testes hoje, cobrindo modelo de risco/relatos/alinhamento/previsão/salvaguarda de MERGE estagnado/regressões de UI — endpoints de API, componentes React e o fluxo do cron ainda dependem de verificação manual, ver [Testing](Testing)) e calibração regional dos pesos do modelo (a estrutura já existe, os valores ainda não foram ajustados por região) são os itens mais relevantes em aberto — ver [Roadmap](Roadmap) pra lista completa e priorizada.
+Ampliar a cobertura de testes automatizados (48 testes hoje, cobrindo modelo de risco, relatos, alinhamento, previsão, regressões de UI e salvaguarda de MERGE estagnado). Endpoints de API, componentes React e fluxo E2E ainda dependem de verificação manual — testes Playwright estão planejados e os `data-testid` já estão prontos nos componentes (ver [Testing](Testing)). Calibração regional dos pesos do modelo também segue em aberto — a estrutura existe, os valores ainda não foram ajustados por região (ver [Roadmap](Roadmap)).
 
 ## Limitações conhecidas
 
