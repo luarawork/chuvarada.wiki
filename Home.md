@@ -27,11 +27,11 @@ Ver [Cobertura](Cobertura) para o detalhamento por estado e por nível de dado.
 
 Previsão de risco pros próximos 7 dias por bairro, favoritos, relatos da comunidade (pin de alagamento no mapa, com confirmação/negação de outros usuários), sugestões, comparação relatos-vs-modelo, PWA instalável — ver [Features](Features) pra lista completa. Pra como as peças se encaixam por trás (fluxo de dados, cron, rate limiting), ver [Architecture](Architecture).
 
-A atualização a cada hora é 100% automatizada por 6 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de tamanho do banco, regeneração diária do cache de bairros no B2, atualização diária de maré via TideCheck) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
+A atualização a cada hora é 100% automatizada por 7 GitHub Actions (MERGE + score, clima, arquivamento pro Backblaze B2, monitoramento de saúde operacional do banco, monitoramento semanal de qualidade dos dados, regeneração diária do cache de bairros no B2, atualização diária de maré via TideCheck) — nenhuma etapa do ciclo normal depende de alguém rodar algo manualmente. Ver [Architecture](Architecture) pro fluxo completo.
 
 ## O que ainda falta
 
-Ampliar a cobertura de testes automatizados (48 testes hoje, cobrindo modelo de risco, relatos, alinhamento, previsão, regressões de UI e salvaguarda de MERGE estagnado). Endpoints de API, componentes React e fluxo E2E ainda dependem de verificação manual — testes Playwright estão planejados e os `data-testid` já estão prontos nos componentes (ver [Testing](Testing)). Calibração regional dos pesos do modelo também segue em aberto — a estrutura existe, os valores ainda não foram ajustados por região (ver [Roadmap](Roadmap)).
+Ampliar a cobertura de testes automatizados (63 testes hoje, cobrindo modelo de risco, relatos, alinhamento, previsão, regressões de UI e salvaguarda de MERGE estagnado). Endpoints de API, componentes React e fluxo E2E ainda dependem de verificação manual — testes Playwright estão planejados e os `data-testid` já estão prontos nos componentes (ver [Testing](Testing)). Calibração regional dos pesos do modelo também segue em aberto — a estrutura existe, os valores ainda não foram ajustados por região (ver [Roadmap](Roadmap)).
 
 ## Limitações conhecidas
 
@@ -57,7 +57,7 @@ Ampliar a cobertura de testes automatizados (48 testes hoje, cobrindo modelo de 
 - [Score Model](Score-Model) — variáveis, pesos, regras de crítico automático
 - [Cobertura](Cobertura) — cobertura geográfica e de dados, por estado
 - [Security](Security) — modelo de segurança atual (RLS, rate limiting, autenticação de cron)
-- [Testing](Testing) — suíte automatizada (48 testes) e práticas de verificação manual
+- [Testing](Testing) — suíte automatizada (63 testes) e práticas de verificação manual
 - [Roadmap](Roadmap) — o que falta, por prioridade
 - [Fontes e Referências](Fontes-e-Referencias) — fontes usadas no modelo, validações contra eventos reais, contexto climático
 

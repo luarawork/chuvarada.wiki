@@ -8,14 +8,14 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
   - **Heatmap** (zoom < 7): 1 polígono municipal bem translúcido por cidade, colorido pelo pior nível entre seus bairros.
   - **Município** (zoom 7–10): mesmos polígonos, mais opacos, com tooltip de nome/nível no hover.
   - **Bairro** (zoom ≥ 10): polígonos de bairro reais — clicar abre o painel de detalhe.
-- Cores por nível: verde (normal), amarelo (atenção), vermelho (crítico) — ver [Score Model](Score-Model) pros limiares.
-- Alternância de camada de mapa: "Modo Rua" (CartoDB Voyager, tema claro — abre por padrão) e "Modo Padrão" (Dark Matter, tema escuro, disponível como opção). Entrar no modo de relato força o Modo Rua (útil se a pessoa tiver trocado manualmente pro tema escuro, que dificulta reconhecer ruas/referências pra marcar o local exato) e volta pro Modo Rua ao sair — a menos que a pessoa já tenha trocado de camada manualmente durante o relato, caso em que a escolha dela é respeitada.
+- Cores por nível (5, ver [Score Model](Score-Model) pros limiares): verde `#2a9d72` (normal), amarelo `#ffe066` (atenção), laranja `#d95f02` (moderado), vermelho `#d64045` (alto), roxo `#7b2d8b` (crítico).
+- Alternância de camada de mapa: toggle só-ícone com tooltip (🌙 modo escuro / ☀️ modo claro) no canto superior direito, sem texto do nome do modo visível no mapa. Modo Claro (CartoDB Voyager — abre por padrão) e Modo Escuro (CartoDB `dark_all`). Entrar no modo de relato força o Modo Claro (útil se a pessoa tiver trocado manualmente pro tema escuro, que dificulta reconhecer ruas/referências pra marcar o local exato) e volta pro modo anterior ao sair — a menos que a pessoa já tenha trocado de camada manualmente durante o relato, caso em que a escolha dela é respeitada.
 - Atualização em tempo real via Supabase Realtime: bairros visíveis recalculados pelo cron aparecem com a cor nova sem precisar recarregar a página.
 - Sem controle de zoom (+/-) no mobile — a pinça já é nativa lá, e o controle só ocuparia espaço disputando canto com outros botões. Aparece normalmente no desktop.
 
 ## Painel de detalhe do bairro
 
-- Ao clicar num bairro: score atual, nível, fatores de risco (breakdown das variáveis que entraram no cálculo, com barra colorida pelo nível do bairro), gráfico de histórico recente do score.
+- Ao clicar num bairro: score atual (escala 1-10, 5 níveis), nível, fatores de risco (breakdown das variáveis que entraram no cálculo, com barra colorida pelo nível do bairro, incluindo o desvio da chuva 72h atual contra a média histórica do mesmo período em anos anteriores — ver [Score Model](Score-Model)), gráfico de histórico recente do score (últimas 24h).
 - Duas abas de previsão: **Próximas horas** (clima hora a hora, ~12h — chuva fraca abaixo de 1mm mostra "<1mm" em vez de arredondar pra "0mm") e **Próximos dias** (aba padrão — risco de alagamento previsto pros próximos 7 dias por bairro, com nível de confiança decrescente por dia, ver [Score Model](Score-Model) e [APIs](APIs) pro endpoint `GET /api/forecast/[neighborhoodId]`).
 - Indicação visual quando o bairro é uma aproximação por distrito/subdistrito administrativo (não tem nome de bairro real no Censo).
 
@@ -66,6 +66,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 ## `/como-funciona`
 
 - Explicação do modelo de risco em linguagem acessível, sem jargão técnico — pensada pro cidadão comum, não pra quem já leu esta Wiki.
+- Redesenhada (agosto/2026): hero + 7 seções (fontes de dados, cálculo do score, níveis de risco, previsão de 7 dias, relatos da comunidade, limitações honestas, instalação PWA) + CTA final, sobre o design system shadcn/ui. Sem numeração visível nas seções — a ordem é sequencial mas não é o tipo de conteúdo que se beneficia de rótulo "01/02/03".
 
 ## Notificações push
 

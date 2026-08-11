@@ -21,13 +21,25 @@ A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação 
 
 `rain_intensity` capturava só o valor no instante exato em que o cron rodava. Picos de chuva convectiva tropical costumam durar menos de 20 minutos — o intervalo entre execuções antigas do cron. `rain_peak_3h` resolve isso pegando o máximo horário das últimas 3 horas: um pico que já passou ainda pesa no risco. Implementado depois de observar esse padrão em produção.
 
-## Limiares
+## Escala e limiares
 
-- Normal: score < 0,30
-- Atenção: score 0,30 – 0,60
-- Crítico: score > 0,60
+O score é calculado internamente em 0–1 (soma ponderada das variáveis abaixo) e reescalado para **1–10** para exibição — migração `042_score_scale_update.sql`, agosto/2026. A reescala trocou 3 níveis por **5**, dando mais granularidade entre "tudo bem" e "crítico":
 
-Limiares anteriores: 0,40 / 0,70. Motivo do ajuste: evento real de chuva em Recife (bairro Nova Descoberta, `rain_72h=56,74mm`) gerou score 0,380 — classificado como "normal" com os limiares antigos. Recalibrado após observação em produção.
+| Nível | Score | Cor |
+|---|---|---|
+| Normal | < 3,0 | `#2a9d72` (verde) |
+| Atenção | 3,0 – 5,0 | `#ffe066` (amarelo pastel) |
+| Moderado | 5,0 – 6,5 | `#d95f02` (laranja terra) |
+| Alto | 6,5 – 8,0 | `#d64045` (vermelho) |
+| Crítico | ≥ 8,0 | `#7b2d8b` (roxo) |
+
+`lib/constants.ts` (`SCORE_THRESHOLDS`/`RISK_COLORS`) é a fonte única desses valores — mapa, gráfico de histórico, legenda e alerta leem daqui, não soltam número/hex literal no JSX.
+
+Histórico de recalibração do limiar de crítico (quando o modelo ainda era 0–1/3 níveis): 0,40 → 0,70 inicial, depois 0,30/0,60 depois de um evento real de chuva em Recife (bairro Nova Descoberta, `rain_72h=56,74mm`, score 0,380) ter sido classificado como "normal" com o limiar de 0,40. A reescala pra 1–10/5 níveis (acima) manteve a mesma posição relativa dos limiares antigos — `0,30`→`3,0`, `0,60`→`6,0` split em Moderado (6,5) e Alto (6,5-8,0) — só adicionando granularidade entre "atenção" e "crítico", faixa que antes cobria 0,30 inteiro sem discriminar risco moderado de risco alto.
+
+## Desvio da média histórica (climatologia)
+
+`lib/climatology.ts` (`GET /api/climatology`) calcula o desvio da `rain_72h` atual contra a média histórica do mesmo período do ano em anos anteriores, pro mesmo bairro — contextualiza um número absoluto ("87mm nas últimas 72h") com "isso é X% acima/abaixo do normal pra essa época aqui". Exibido em `components/panel/RiskFactors.tsx`, no painel de detalhe do bairro. Não entra no cálculo do score — é só contexto visual pro usuário, não uma variável ponderada.
 
 ## Regras de crítico automático
 

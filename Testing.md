@@ -11,7 +11,7 @@ npm test           # rodar uma vez
 npm run test:watch # modo watch (re-roda ao salvar)
 ```
 
-### Cobertura atual — 48 testes em 5 arquivos
+### Cobertura atual — 63 testes em 5 arquivos
 
 | Arquivo | O que cobre |
 |---|---|

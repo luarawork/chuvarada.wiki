@@ -52,7 +52,17 @@ Uma linha por cidade (upsert, não histórico) — diferente de `tide_cache`, gu
 Populada a partir de `neighborhoods.centroid_lat/lng`, snapada pra grade nativa do MERGE (origem `-120.05`/`-60.05`, passo 0,1°) — a mesma fórmula usada em `app/api/cron/scores/emergency` pra achar bairros afetados por uma célula. Tabela pequena e estática (recriável rodando o `INSERT ... ON CONFLICT DO NOTHING` da migração de novo), consultada 1x por execução do `fetch_merge_cptec.py`.
 
 ### system_locks — locks de execução (migração 018)
-`key`, `locked_at`, `locked_by`. Chaves em uso: `merge_cache_write` (máx. 30min, protege `fetch_merge_cptec.py`) e `cron_running` (máx. 15min, protege `/api/cron/update`) — evita tanto 2 disparos simultâneos do cron quanto a race condition entre os dois scripts (ver incidente de Natal, [Score Model](Score-Model)).
+`key`, `locked_at`, `locked_by`. Chaves em uso hoje:
+
+| Chave | TTL | Protege |
+|---|---|---|
+| `merge_cache_write` | 30min | Escrita do `fetch_merge_cptec.py` — evita o cron de scores ler célula parcialmente atualizada (ver incidente de Natal, [Score Model](Score-Model)) |
+| `scores_cron_running` | 20min | Cron A (`app/api/cron/scores/route.ts`) — evita 2 disparos simultâneos |
+| `weather_cron_running` | 25min | Cron B (`app/api/cron/weather/route.ts`) |
+| `tide_cron_running` | 25min | `app/api/cron/tide/route.ts` |
+| `cron_running` | 15min | Só o cron único legado `/api/cron/update` (fallback manual depreciado, não roda em produção — ver [Architecture](Architecture)) |
+
+Emergência (`app/api/cron/scores/emergency/route.ts`, recálculo em chuva intensa) usa o mesmo `scores_cron_running` da rota principal, com TTL próprio de 5min pra essa chamada específica.
 
 ### city_risk_summary — agregado por cidade pros modos heatmap/município (migração 022)
 `city_id`, `name`, `state`, `lat`, `lng`, `data_level`, `max_score`, `worst_level`, `critical_count`, `attention_count`, `last_updated`, `refreshed_at`
@@ -65,6 +75,8 @@ Populada a partir de `neighborhoods.centroid_lat/lng`, snapada pra grade nativa 
 `geometry_simplified` com tolerância 0,02° — escolhida depois de medir que a tolerância original (0,005°) levava ~7,4s/7,7MB pra carregar o Brasil inteiro no modo heatmap; 0,02° cobre os 5.567 municípios com polígono casado em ~1,3s/3,2MB.
 
 A coluna `geometry` (resolução plena) foi removida na migração 024 — nunca era lida em lugar nenhum do app (só `geometry_simplified`, ver `app/api/municipalities/route.ts`), e pra malha nacional inteira ela sozinha gerava um GeoJSON de 604MB que estourava o limite de string do Node no upload. Peso morto real, não só contorno de limite.
+
+**Achado de bloat de TOAST (10/08/2026)**: `pg_total_relation_size` reportava 163MB pra essa tabela, mas o dado lógico real (`sum(pg_column_size(municipalities.*))`) era só 3,2MB — os ~160MB eram bloat de TOAST (versões antigas das linhas, geradas por reprocessamentos anteriores de `geometry_simplified`) nunca recuperado pelo autovacuum. `pg_stat_user_tables.n_dead_tup` não capturava isso (só 527 linhas mortas reportadas, 9,5% — a métrica de dead tuple do Postgres é sobre a tabela principal, não sobre os chunks de TOAST). `VACUUM FULL municipalities` recuperou o espaço em segundos: 163MB → 5,34MB. Ver [Arquitetura do Banco de Dados](https://github.com/luarawork/chuvarada/blob/main/docs/studies/arquitetura-banco.md) pro relato completo do diagnóstico.
 
 ### user_favorites — bairros salvos por usuário
 `id`, `user_id` (`auth.users`), `neighborhood_id`
@@ -93,8 +105,10 @@ Realtime habilitado (`postgres_changes` em INSERT/UPDATE) — é o que faz o map
 ### user_suggestions — sugestões enviadas pelo modal compartilhado (migração 027, `ip_hash` na 030)
 `id`, `user_id` (nulo se anônimo), `type` (bug/feature/data/coverage/other), `description`, `contact_email`, `status` (open/in_review/resolved — migração 031, renomeado de open/reviewing/closed pra bater com a página `/sugestoes`), `ip_hash`, `created_at`.
 
-### cron_run_stats — estatísticas do ciclo mais recente do cron (migração 017)
-`id`, `total_cities`, `openmeteo_count`, `weatherapi_fallback_count`, `cache_emergency_count`, `neutral_fallback_count`, `completed_at`. Alimenta `GET /api/health` — os contadores de rate limit em memória do processo não sobrevivem a um cold start serverless, então esta tabela é a única fonte confiável em produção pra saber a distribuição de fontes de clima do ciclo mais recente.
+### cron_run_stats — estatísticas do ciclo mais recente do cron (migração 017, `cities_with_errors` na 043)
+`id`, `total_cities`, `openmeteo_count`, `weatherapi_fallback_count`, `cache_emergency_count`, `neutral_fallback_count`, `cities_with_errors`, `completed_at`. Alimenta `GET /api/health` — os contadores de rate limit em memória do processo não sobrevivem a um cold start serverless, então esta tabela é a única fonte confiável em produção pra saber a distribuição de fontes de clima do ciclo mais recente.
+
+`cities_with_errors` (migração 043) — antes só existia na resposta JSON do request do Cron B, invisível pra qualquer diagnóstico via banco. Conta quantas cidades caíram no `catch` do loop de atualização de clima (erro em `groupNeighborhoodsByCell` ou `getWeatherForPoint`) numa rodada — persistir isso permite detectar, via SQL, um subconjunto de cidades que está sendo selecionado e tentado todo ciclo mas nunca de fato processado, sem precisar de acesso a log de produção.
 
 ## Views
 
@@ -133,11 +147,13 @@ O downsampling original via `pg_cron` (migração 004: horária → agregado por
 
 | Tabela | Retenção no Supabase | Critério |
 |---|---|---|
-| `risk_scores` | 48h | `calculated_at` |
+| `risk_scores` | 24h (era 48h até 10/08/2026) | `calculated_at` |
 | `merge_cache` (perto de bairro) | 4 dias | `is_near_neighborhood = true` |
 | `merge_cache` (longe de bairro) | 1 dia | `is_near_neighborhood = false` |
 | `weather_cache` | 24h (preserva a leitura mais recente de cada cidade mesmo se mais velha) | `fetched_at` |
 | `cron_run_stats` | 14 dias | `completed_at` |
+
+`risk_scores` reduzida de 48h pra 24h depois de um episódio de banco perto do limite gratuito — `ARCHIVE_CUTOFF_HOURS` (`scripts/archive_to_b2.ts`) precisa ficar sincronizado com o mesmo valor em `app/api/history/route.ts`, que usa o mesmo corte pra decidir se um pedido de histórico lê do Supabase (recente) ou do B2 (arquivado). Ver [Arquitetura do Banco de Dados](https://github.com/luarawork/chuvarada/blob/main/docs/studies/arquitetura-banco.md) pro raciocínio completo por trás do número.
 
 Cada tabela é particionada em arquivos por data (ou por mês, no caso de `cron_run_stats`) no B2 — a escrita sempre lê o arquivo existente e faz merge antes de regravar (nunca sobrescreve direto), evitando perder o que já tinha sido arquivado em rodadas anteriores. Arquivos com mais de 1 ano no B2 são apagados automaticamente pela mesma rotina.
 
@@ -147,9 +163,11 @@ Cada tabela é particionada em arquivos por data (ou por mês, no caso de `cron_
 
 ## Manutenção manual de espaço
 
-O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` documenta a rotina rodada quando o uso se aproxima do limite: medir tamanho por tabela, rodar o arquivamento acima, `DELETE` do que sobrar fora da janela de retenção, e `VACUUM FULL` nas tabelas de maior churn (`merge_cache`, `risk_scores`, `weather_cache`). `VACUUM` comum só marca espaço como reutilizável para os próximos inserts — não encolhe o arquivo em disco; só `VACUUM FULL` faz isso de verdade (com custo de um lock exclusivo na tabela durante a operação). Uma função RPC (`get_db_size()`, migração 035) expõe o tamanho atual por tabela via REST, consultada diariamente pela Action `monitor-database.yml` (ver [Architecture](Architecture)).
+O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` documenta a rotina rodada quando o uso se aproxima do limite: medir tamanho por tabela, rodar o arquivamento acima, `DELETE` do que sobrar fora da janela de retenção, e `VACUUM FULL` nas tabelas de maior churn (`merge_cache`, `risk_scores`, `weather_cache`). `VACUUM` comum só marca espaço como reutilizável para os próximos inserts — não encolhe o arquivo em disco; só `VACUUM FULL` faz isso de verdade (com custo de um lock exclusivo na tabela durante a operação). Uma função RPC (`get_db_size()`, migração 035) expõe o tamanho atual por tabela via REST, consultada diariamente pela Action `monitor-health.yml` (ver [Architecture](Architecture)).
 
-## Migrações (001 a 037)
+**Detecção de bloat agora é automática**: `scripts/python/monitor_health.py` (rodado pela mesma Action `monitor-health.yml`) consulta `pg_stat_user_tables` diariamente e alerta (🔴 issue no GitHub) quando alguma tabela passa de 50% de linhas mortas — adicionado depois do achado de `municipalities` (163MB de bloat de TOAST, ver acima) ter passado despercebido até um diagnóstico manual. A métrica de dead tuple do Postgres não cobre bloat de TOAST especificamente (só a tabela principal), então o monitor pode não pegar 100% dos casos — mas cobre o padrão mais comum (linha reescrita muitas vezes sem `VACUUM FULL`).
+
+## Migrações (001 a 043)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -190,3 +208,8 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 | 036 | `036_push_subscriptions.sql` | Tabela `push_subscriptions` + índice GIN em `neighborhood_ids` + RLS (`push_sub_owner`) |
 | 037 | `037_merge_cache_stale_detection.sql` | Coluna `last_changed_at` em `merge_cache` + índice — base da salvaguarda contra MERGE estagnado (ver [Architecture](Architecture) e [Score Model](Score-Model)) |
 | 038 | `038_tidecheck_cache.sql` | Colunas `tide_station_id`/`tide_station_type`/`tide_station_distance_km` em `cities` + tabela `tidecheck_cache` + RLS — integração com a API do TideCheck (ver [Architecture](Architecture)) |
+| 039 | `039_explicit_deny_policies.sql` | Policy de negação explícita de RLS em `city_risk_summary`, `cron_run_stats`, `merge_cache_cells` e `system_locks` — comportamento (deny-all via REST) não muda, só deixa de depender implicitamente de "zero policies = nega" |
+| 040 | `040_risk_scores_dedupe_constraint.sql` | Índice único `risk_scores_neighborhood_hour_uniq` + `ON CONFLICT DO NOTHING` no insert — corrige duplicatas causadas por lock TTL apertado demais pra execuções com banco lento |
+| 041 | `041_security_revoke_functions.sql` | `REVOKE EXECUTE` de privilégios desnecessários em funções administrativas, `search_path` fixado — hardening pós-auditoria de segurança |
+| 042 | `042_score_scale_update.sql` | Rescala o score de 0–1/3 níveis pra 1–10/5 níveis (Normal/Atenção/Moderado/Alto/Crítico) — ver [Score Model](Score-Model) |
+| 043 | `043_cron_run_stats_errors.sql` | Coluna `cities_with_errors` em `cron_run_stats` — persiste um contador que antes só existia na resposta JSON do Cron B, dando visibilidade via SQL a cidades que falham silenciosamente todo ciclo |

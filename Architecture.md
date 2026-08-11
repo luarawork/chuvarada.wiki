@@ -22,12 +22,13 @@ flowchart TB
         Locks["system_locks"]
     end
 
-    subgraph Cron["GitHub Actions (6)"]
+    subgraph Cron["GitHub Actions (7)"]
         MergeJob["update_merge<br/>(hourly)"]
         ScoresJob["update_scores<br/>(hourly, needs: update_merge)"]
         WeatherJob["update_weather<br/>(30min, desacoplado)"]
-        ArchiveJob["archive<br/>(diário)"]
-        MonitorJob["monitor-database<br/>(diário)"]
+        ArchiveJob["archive<br/>(2x/dia, 02h+14h UTC)"]
+        MonitorJob["monitor-health<br/>(diário)"]
+        QualityJob["monitor-quality<br/>(semanal)"]
         NeighborhoodsCacheJob["regenerate-neighborhoods-cache<br/>(diário)"]
         TideJob["update_tide<br/>(diário, 03h UTC)"]
     end
@@ -62,7 +63,8 @@ flowchart TB
     WeatherJob -- grava --> Tables
     ArchiveJob -- risk_scores, merge_cache,<br/>weather_cache, cron_run_stats --> B2
     API -- lê histórico antigo --> B2
-    MonitorJob -- get_db_size() --> Tables
+    MonitorJob -- get_db_size(), pg_stat_user_tables --> Tables
+    QualityJob -- amostra por região --> Tables
     NeighborhoodsCacheJob -- gera cache ~2MB --> B2
     ScoresJob -- lê cache de bairros<br/>(fallback: Tables) --> B2
     TideJob --> TideCheckSrc
@@ -82,18 +84,23 @@ Duas formas distintas de falar com o Supabase, escolhidas por caso de uso:
 - **Pool `pg` direto (`lib/db.ts`, bypassa RLS)** — tudo que precisa de escrita em lote ou lógica que não deveria ficar exposta via REST: os cronos, upload de bairros/municípios, e as rotas de relato/sugestão (que fazem sua própria validação de dono/rate-limit em vez de depender só de RLS). Usa a connection string direta do Postgres, não o client REST.
 - **`supabase-js` com `SUPABASE_SERVICE_KEY` (client admin, bypassa RLS via REST)** — usado só pelos endpoints internos de `/sugestoes` (`/api/suggestions/all`, `/api/suggestions/[id]`), que precisam ler/atualizar sugestões de qualquer usuário — a RLS de `user_suggestions` restringe cada um às próprias (ver [Security](Security)).
 
-## Fluxo do cron (6 GitHub Actions)
+## Interface (shadcn/ui)
+
+Componentes de UI migrados pra shadcn/ui (agosto/2026) — Button, Badge, Card, Input, Select, Tabs, ToggleGroup, Switch, Label, Popover, Separator, ScrollArea, Toast, Tooltip, sobre Radix UI (`@radix-ui/react-*`, primitivas sem estilo, acessíveis por padrão) como base. Componentes hand-authored copiando a fonte clássica do shadcn/ui (`components/ui/*.tsx`) em vez de gerados pelo CLI `shadcn@latest` — a versão atual do CLI resolve pra uma geração mais nova incompatível com os tokens de tema já em uso no projeto (CSS variables em `:root`, ver `app/globals.css`). Tema escuro/claro via `components.json` + CSS variables, não classe `dark:` do Tailwind.
+
+## Fluxo do cron (7 GitHub Actions)
 
 O cron de risco foi dividido em 2 partes independentes depois que rodar busca de clima + cálculo de score no mesmo ciclo causou rate-limit em cascata no Open-Meteo sempre que o cache expirava nacionalmente de uma vez:
 
 1. **`merge-and-scores-update.yml`** (a cada hora) — 2 jobs sequenciais via `needs`:
    - `update_merge`: roda `scripts/python/fetch_merge_cptec.py`, grava chuva acumulada/pico em `merge_cache`.
-   - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que lê os bairros do cache no B2 (ver abaixo) e recalcula `risk_scores` pra todos eles a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita.
+   - `update_scores`: só começa depois que `update_merge` termina — chama `GET /api/cron/scores`, que lê os bairros do cache no B2 (ver abaixo) e recalcula `risk_scores` pra todos eles a partir do `weather_cache`/`merge_cache` já existentes, **sem chamar nenhuma API de clima**. A ordem via `needs` (não offset de horário) evita a race condition de ler `merge_cache` parcialmente atualizado no meio da escrita. `maxDuration=300` (reduzido de 570, teto do plano Hobby da Vercel).
 2. **`weather-update.yml`** (a cada 30min) — chama `GET /api/cron/weather`, que atualiza `weather_cache` aos poucos, em lotes pequenos, desacoplado do cron de scores de propósito.
-3. **`archive-history.yml`** (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Roda em loop até drenar todo o backlog elegível (sem teto fixo por execução) e loga um aviso se sobrar mais de 10.000 linhas acima da retenção ao final — corrigido depois de um backlog real de vários dias passar despercebido com o teto antigo. Também apaga do B2 arquivos com mais de 1 ano.
-4. **`monitor-database.yml`** (diário) — consulta `get_db_size()` via REST e falha o job se o banco passar de 480MB, gerando notificação do GitHub antes de chegar no teto de 500MB do plano gratuito.
-5. **`regenerate-neighborhoods-cache.yml`** (diário) — roda `scripts/generate_neighborhoods_cache.ts`, que gera um JSON comprimido (~2MB) com os 28.483 bairros no B2 (`getNeighborhoodsCacheKey()`). Existe porque `update_scores` lendo a tabela `neighborhoods` inteira do Postgres a cada hora sozinho já respondia por uma fração relevante do egress mensal do plano gratuito — ler o cache do B2 elimina essa leitura horária, mantendo só 1 leitura da tabela real por dia.
-6. **`tide-update.yml`** (diário, 03h UTC) — chama `GET /api/cron/tide`, que mantém `tidecheck_cache` atualizado dentro da cota gratuita de 50 requisições/dia do TideCheck (ver seção [Maré](#maré) abaixo). Só este cron chama a API do TideCheck de verdade — o Cron A (`update_scores`) só lê o cache já salvo.
+3. **`archive-history.yml`** (2x/dia, 02h e 14h UTC — era 1x/dia) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2 (`scripts/archive_to_b2.ts`), cada um com sua própria janela de retenção, comprimido e particionado por data (ver [Database](Database)). Roda em loop até drenar todo o backlog elegível (sem teto fixo por execução) e loga um aviso se sobrar mais de 10.000 linhas acima da retenção ao final — corrigido depois de um backlog real de vários dias passar despercebido com o teto antigo. Também apaga do B2 arquivos com mais de 1 ano. Passou a rodar 2x/dia (era 1x) pra reduzir o pico de backlog entre execuções depois que a retenção de `risk_scores` caiu de 48h pra 24h (ver [Database](Database)).
+4. **`monitor-health.yml`** (diário, substitui o antigo `monitor-database.yml`) — roda `scripts/python/monitor_health.py`, que expandiu de "só tamanho do banco" pra saúde operacional completa: `get_db_size()` (falha se passar de 480MB), backlog do archive, duplicatas em `risk_scores`, scores desatualizados, MERGE estagnado, `weather_cache`/TideCheck obsoletos, relatos expirados sem limpeza, e bloat de tabela via `pg_stat_user_tables` (`n_dead_tup` > 50% — achado depois do bloat de TOAST de `municipalities`, ver [Database](Database)). Abre issue no GitHub quando encontra problema crítico, além de falhar o job.
+5. **`monitor-quality.yml`** (semanal, domingo 09h UTC) — roda `scripts/python/monitor_quality.py`, rotacionando por região (Norte/Nordeste/Centro-Oeste/Sudeste/Sul conforme a semana do ano): checa `hydro_proximity` zerado, `terrain_slope` placeholder, centroides fora do Brasil, score/level inconsistente e saturação de `hydro_proximity`. Salva relatório em `docs/reports/qualidade/` (commitado automaticamente) e abre issue no GitHub se achar problema crítico.
+6. **`regenerate-neighborhoods-cache.yml`** (diário) — roda `scripts/generate_neighborhoods_cache.ts`, que gera um JSON comprimido (~2MB) com os 28.483 bairros no B2 (`getNeighborhoodsCacheKey()`). Existe porque `update_scores` lendo a tabela `neighborhoods` inteira do Postgres a cada hora sozinho já respondia por uma fração relevante do egress mensal do plano gratuito — ler o cache do B2 elimina essa leitura horária, mantendo só 1 leitura da tabela real por dia.
+7. **`tide-update.yml`** (diário, 03h UTC) — chama `GET /api/cron/tide`, que mantém `tidecheck_cache` atualizado dentro da cota gratuita de 50 requisições/dia do TideCheck (ver seção [Maré](#maré) abaixo). Só este cron chama a API do TideCheck de verdade — o Cron A (`update_scores`) só lê o cache já salvo.
 
 `app/api/cron/scores/route.ts` tenta ler o cache de bairros do B2 primeiro; se a leitura falhar ou vier vazia, cai pro fallback direto no Postgres — um bairro/cidade recém-cadastrado só aparece no cache depois da próxima regeneração diária (ou de um `workflow_dispatch` manual), não imediatamente.
 
@@ -134,10 +141,10 @@ O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre 
 
 ### Proteção contra execução concorrente
 
-`system_locks` (tabela simples de lock por chave + timestamp) evita 2 problemas distintos:
+`system_locks` (tabela simples de lock por chave + timestamp) evita 2 problemas distintos — uma chave por cron, cada um com seu próprio TTL (ver [Database](Database) pra tabela completa):
 
 - `merge_cache_write` (máx. 30min): protege a escrita do `fetch_merge_cptec.py` — se o cron de scores rodasse no meio dessa escrita, leria célula parcialmente atualizada.
-- `cron_running` (máx. 15min): evita 2 disparos simultâneos do cron de scores (ex: disparo manual de teste enquanto o agendado já está no meio do ciclo).
+- `scores_cron_running`/`weather_cron_running`/`tide_cron_running` (20-25min conforme o cron): evita 2 disparos simultâneos do mesmo cron (ex: disparo manual de teste enquanto o agendado já está no meio do ciclo).
 
 ## Pesos do modelo por região
 

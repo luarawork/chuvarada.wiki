@@ -4,7 +4,8 @@
 
 - Next.js 14 (App Router) + TypeScript
 - Tailwind CSS
-- Leaflet.js + tiles CartoDB Dark Matter (OpenStreetMap)
+- shadcn/ui + Radix UI (`@radix-ui/react-*`) — Button, Badge, Card, Input, Select, Tabs, ToggleGroup, Switch, Label, Popover, Separator, ScrollArea, Toast, Tooltip. Componentes hand-authored (CLI `shadcn@latest` incompatível com os tokens de tema já em uso) — ver [Architecture](Architecture)
+- Leaflet.js + tiles CartoDB (Voyager, tema claro, padrão; `dark_all`, tema escuro, como opção)
 - Canvas renderer (`preferCanvas: true`) em vez do SVG padrão do Leaflet — com milhares de polígonos num viewport largo, SVG cria um `<path>` por feature (caro de repintar); Canvas desenha tudo numa única superfície de bitmap.
 - Turf.js — centroide, simplificação de geometria (Douglas-Peucker)
 - Framer Motion — animações do painel de bairro, `AlertCard`, favoritos
@@ -33,12 +34,15 @@ A tabela `municipalities` guarda a geometria simplificada usada nos 2 primeiros 
 
 - Supabase (Postgres gerenciado + Auth + Realtime + RLS)
 - Acesso server-side via pool `pg` direto (não o client REST do Supabase) — mais controle de performance em operações em lote (upload de bairros, cron).
-- 4 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `docs/SETUP_ACTIONS.md` pra configuração):
+- 7 GitHub Actions agendadas (ver [Architecture](Architecture) pro fluxo completo e `docs/SETUP_ACTIONS.md` pra configuração):
   - `merge-and-scores-update.yml` (a cada hora) — 2 jobs sequenciais via `needs`: `update_merge` roda o MERGE/CPTEC, `update_scores` só começa depois que ele termina. A ordem por `needs` (não por horário) corrige uma race condition real descoberta em produção: rodar os dois fora de ordem fazia parte dos bairros lerem célula de `merge_cache` já atualizada e parte lerem célula ainda não tocada na mesma rodada.
   - `weather-update.yml` (a cada 30min) — mantém `weather_cache` atualizado aos poucos, desacoplado do cron de scores de propósito (rodar os dois juntos fazia a base inteira precisar de clima fresco de uma vez sempre que o cache expirava nacionalmente, disparando rate-limit em cascata no Open-Meteo).
-  - `archive-history.yml` (diário) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2, cada um com sua própria janela de retenção (ver [Database](Database)).
-  - `monitor-database.yml` (diário) — verifica o tamanho do banco via `get_db_size()` e falha o job (gera notificação do GitHub) se passar de 480MB, 96% do limite gratuito de 500MB.
-- `system_locks` previne execução concorrente: chave `merge_cache_write` (max 30min) durante `fetch_merge_cptec.py`, chave `cron_running` (max 15min) durante o cron de scores.
+  - `archive-history.yml` (2x/dia, 02h e 14h UTC) — move `risk_scores`, `merge_cache`, `weather_cache` e `cron_run_stats` pro Backblaze B2, cada um com sua própria janela de retenção (ver [Database](Database)).
+  - `monitor-health.yml` (diário) — verifica saúde operacional completa do banco (tamanho via `get_db_size()`, backlog do archive, duplicatas, bloat de tabela, etc.) e falha o job/abre issue se achar algo crítico — ver [Architecture](Architecture).
+  - `monitor-quality.yml` (semanal) — checa qualidade dos dados geoespaciais (hydro_proximity zerado, centroides fora do Brasil, etc.), rotacionando por região.
+  - `regenerate-neighborhoods-cache.yml` (diário) — gera o cache de bairros no B2 usado pelo Cron A.
+  - `tide-update.yml` (diário, 03h UTC) — atualiza `tidecheck_cache` via TideCheck.
+- `system_locks` previne execução concorrente: uma chave por cron (`merge_cache_write`, `scores_cron_running`, `weather_cron_running`, `tide_cron_running`), TTL de 20-30min conforme o caso — ver [Database](Database) pra tabela completa.
 
 ## Precipitação (fontes em ordem de prioridade)
 
