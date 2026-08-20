@@ -166,7 +166,7 @@ O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre 
 
 Fonte primária (CPTEC/INPE, `tide_cache` mensal) segue inativa desde 2018 — todo bairro costeiro caía no `tide_level = 0,5` (neutro) até a integração abaixo.
 
-**TideCheck (tidecheck.com) — implementado e em produção.** 115 cidades costeiras (`cities.tide_code is not null`). Cada cidade tem uma estação própria atribuída uma única vez (`cities.tide_station_id`/`tide_station_type`/`tide_station_distance_km`, raio de busca de 50km) — prioriza estação real da rede **UHSLC** sobre ponto do modelo global **FES2022** quando as duas existem no raio. `scripts/one-off`-style cron (`app/api/cron/tide/route.ts`) roda 1x/dia às 03h UTC:
+**TideCheck (tidecheck.com) — implementado e em produção, rollout praticamente completo.** 115 cidades costeiras (`cities.tide_code is not null`); **113 já com estação atribuída e cache válido** (29 UHSLC real + 84 FES2022 modelo, verificado 19/08/2026), faltam só 2. Cada cidade tem uma estação própria atribuída uma única vez (`cities.tide_station_id`/`tide_station_type`/`tide_station_distance_km`, raio de busca de 50km) — prioriza estação real da rede **UHSLC** sobre ponto do modelo global **FES2022** quando as duas existem no raio. `scripts/one-off`-style cron (`app/api/cron/tide/route.ts`) roda 1x/dia às 03h UTC:
 
 1. Atribui estação pras cidades que ainda não têm (custa 1 requisição cada).
 2. Reabastece `tidecheck_cache` das cidades cuja série de maré prevista está perto de vencer.
