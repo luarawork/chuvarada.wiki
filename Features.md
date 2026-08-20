@@ -15,7 +15,7 @@ O que o Chuvarada faz, feature por feature. Pra como cada uma é implementada po
 
 ## Painel de detalhe do bairro
 
-- Ao clicar num bairro: score atual (escala 1-10, 5 níveis), nível, fatores de risco (breakdown das variáveis que entraram no cálculo, com barra colorida pelo nível do bairro, incluindo o desvio da chuva 72h atual contra a média histórica do mesmo período em anos anteriores — ver [Score Model](Score-Model)), gráfico de histórico recente do score (últimas 24h).
+- Ao clicar num bairro: score atual (escala 1-10, 5 níveis), nível, fatores de risco (breakdown das 7 variáveis que entraram no cálculo — incluindo 🌱 Umidade do solo, ver [Score Model](Score-Model) — com barra colorida pelo nível do bairro e o desvio da chuva 72h atual contra a média histórica do mesmo período em anos anteriores), gráfico de histórico recente do score (últimas 24h).
 - Duas abas de previsão: **Próximas horas** (clima hora a hora, ~12h — chuva fraca abaixo de 1mm mostra "<1mm" em vez de arredondar pra "0mm") e **Próximos dias** (aba padrão — risco de alagamento previsto pros próximos 7 dias por bairro, com nível de confiança decrescente por dia, ver [Score Model](Score-Model) e [APIs](APIs) pro endpoint `GET /api/forecast/[neighborhoodId]`).
 - Indicação visual quando o bairro é uma aproximação por distrito/subdistrito administrativo (não tem nome de bairro real no Censo).
 

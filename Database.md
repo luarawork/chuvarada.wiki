@@ -21,7 +21,7 @@ Critério de `data_level` (sem mudança na expansão pra Centro-Oeste/Norte):
 - A coluna `geometry` (resolução plena) foi removida na migração 032 — mesmo raciocínio da 024 em `municipalities`: nenhum endpoint lia o original diretamente (`/api/neighborhoods` já servia só `geometry_simplified`, com fallback via `coalesce` que também foi removido), então era só peso morto (confirmado 0 linhas com `geometry_simplified` nulo antes de dropar).
 
 ### risk_scores — série temporal de score por bairro
-`id`, `neighborhood_id`, `score`, `level` (normal/attention/critical), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h` (migração 012), `rain_source` (migração 015), `terrain_slope`, `hydro_proximity`, `tide_level`, `wind_speed`, `wind_direction`, `humidity`, `pressure`, `auto_critical`, `auto_critical_reason`, `calculated_at`
+`id`, `neighborhood_id`, `score`, `level` (normal/attention/critical), `rain_1h`, `rain_72h`, `rain_intensity`, `rain_peak_3h` (migração 012), `rain_source` (migração 015), `terrain_slope`, `soil_moisture` (migração 044), `hydro_proximity`, `tide_level`, `wind_speed`, `wind_direction`, `humidity`, `pressure`, `auto_critical`, `auto_critical_reason`, `calculated_at`, `archived_at` (migração 045 — `NULL` até o archive subir a linha pro B2, ver [Arquitetura do Banco de Dados](https://github.com/luarawork/chuvarada/blob/main/docs/studies/arquitetura-banco.md))
 
 Índice `risk_scores_neighborhood_time (neighborhood_id, calculated_at desc)` — usado tanto pela view `latest_risk_scores` quanto pelo `LEFT JOIN LATERAL` do endpoint de viewport.
 
@@ -145,15 +145,19 @@ O downsampling original via `pg_cron` (migração 004: horária → agregado por
 
 `scripts/archive_to_b2.ts` (rodado diariamente pela Action `archive-history.yml`) move pro B2 e apaga do Supabase 4 tabelas, cada uma com sua própria janela de retenção:
 
-| Tabela | Retenção no Supabase | Critério |
-|---|---|---|
-| `risk_scores` | 24h (era 48h até 10/08/2026) | `calculated_at` |
-| `merge_cache` (perto de bairro) | 4 dias | `is_near_neighborhood = true` |
-| `merge_cache` (longe de bairro) | 1 dia | `is_near_neighborhood = false` |
-| `weather_cache` | 24h (preserva a leitura mais recente de cada cidade mesmo se mais velha) | `fetched_at` |
-| `cron_run_stats` | 14 dias | `completed_at` |
+| Tabela | Retenção no Supabase | Critério | Arquivado no B2? |
+|---|---|---|---|
+| `risk_scores` | 24h (era 48h até 10/08/2026) | `calculated_at` | Sim |
+| `merge_cache` (perto de bairro) | 4 dias | `is_near_neighborhood = true` | Sim |
+| `merge_cache` (longe de bairro) | 1 dia | `is_near_neighborhood = false` | **Não** (deleção direta, ver abaixo) |
+| `weather_cache` | 24h (preserva a leitura mais recente de cada cidade mesmo se mais velha) | `fetched_at` | Sim |
+| `cron_run_stats` | 14 dias | `completed_at` | Sim |
 
 `risk_scores` reduzida de 48h pra 24h depois de um episódio de banco perto do limite gratuito — `ARCHIVE_CUTOFF_HOURS` (`scripts/archive_to_b2.ts`) precisa ficar sincronizado com o mesmo valor em `app/api/history/route.ts`, que usa o mesmo corte pra decidir se um pedido de histórico lê do Supabase (recente) ou do B2 (arquivado). Ver [Arquitetura do Banco de Dados](https://github.com/luarawork/chuvarada/blob/main/docs/studies/arquitetura-banco.md) pro raciocínio completo por trás do número.
+
+**`merge_cache` "longe de bairro" (far) parou de ser arquivado (19/08/2026)** — tentativa de subir pro B2 nunca teve backup real apesar do código tentar (achado: 94.261 linhas de um dia com 0 bytes no arquivo correspondente, enquanto near do mesmo período tinha cobertura completa; causa raiz não determinada). Como far nunca entra no cálculo de score, a decisão foi parar de tentar e deletar direto pelo corte de retenção (`deleteFarMergeCache`) — ver estudo completo.
+
+**`archived_at` em `risk_scores` (migração 045)** — antes, saber se uma linha já tinha sido arquivada exigia reler o arquivo do B2 inteiro; com o backlog não drenando (284.830 linhas presas em 18/08), isso virava releitura repetida do mesmo lote gigante a cada execução, contribuindo pro egress de 20GB/mês identificado nessa época. Agora a seleção do Postgres já é `WHERE archived_at IS NULL`, marca a coluna após o upload, e um passo separado (`deleteArchivedRiskScores`) apaga o que já foi arquivado — resiliente a falha no meio da execução.
 
 Cada tabela é particionada em arquivos por data (ou por mês, no caso de `cron_run_stats`) no B2 — a escrita sempre lê o arquivo existente e faz merge antes de regravar (nunca sobrescreve direto), evitando perder o que já tinha sido arquivado em rodadas anteriores. Arquivos com mais de 1 ano no B2 são apagados automaticamente pela mesma rotina.
 
@@ -167,7 +171,7 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 
 **Detecção de bloat agora é automática**: `scripts/python/monitor_health.py` (rodado pela mesma Action `monitor-health.yml`) consulta `pg_stat_user_tables` diariamente e alerta (🔴 issue no GitHub) quando alguma tabela passa de 50% de linhas mortas — adicionado depois do achado de `municipalities` (163MB de bloat de TOAST, ver acima) ter passado despercebido até um diagnóstico manual. A métrica de dead tuple do Postgres não cobre bloat de TOAST especificamente (só a tabela principal), então o monitor pode não pegar 100% dos casos — mas cobre o padrão mais comum (linha reescrita muitas vezes sem `VACUUM FULL`).
 
-## Migrações (001 a 043)
+## Migrações (001 a 045)
 
 | # | Arquivo | O que faz |
 |---:|---|---|
@@ -213,3 +217,5 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 | 041 | `041_security_revoke_functions.sql` | `REVOKE EXECUTE` de privilégios desnecessários em funções administrativas, `search_path` fixado — hardening pós-auditoria de segurança |
 | 042 | `042_score_scale_update.sql` | Rescala o score de 0–1/3 níveis pra 1–10/5 níveis (Normal/Atenção/Moderado/Alto/Crítico) — ver [Score Model](Score-Model) |
 | 043 | `043_cron_run_stats_errors.sql` | Coluna `cities_with_errors` em `cron_run_stats` — persiste um contador que antes só existia na resposta JSON do Cron B, dando visibilidade via SQL a cidades que falham silenciosamente todo ciclo |
+| 044 | `044_weather_cache_soil_moisture.sql` | Coluna `soil_moisture` em `weather_cache` e `risk_scores` — 7ª variável do modelo (ver [Score Model](Score-Model)) |
+| 045 | `045_risk_scores_archived_at.sql` | Coluna `archived_at` em `risk_scores` + índice parcial `risk_scores_not_archived_idx` — desacopla "já subi pro B2" de "já apaguei do Supabase" no archive, elimina releitura repetida do backlog |

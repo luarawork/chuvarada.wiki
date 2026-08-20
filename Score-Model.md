@@ -2,16 +2,35 @@
 
 ## Variáveis e pesos atuais
 
+7 variáveis desde agosto/2026 (era 6) — `soil_moisture` adicionada, pesos redistribuídos pra abrir espaço (ver seção própria abaixo):
+
 | Variável | Peso | Fonte | Normalização |
 |---|---:|---|---|
-| `rain_peak_3h` — pico de chuva nas últimas 3h | 25% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm/h→0, 10mm/h→0,5, 30mm/h→1,0 |
-| `rain_1h` — chuva na última hora | 20% | Open-Meteo (camada 1) / WeatherAPI.com (camada 2) | 0mm→0, 25mm→0,5, 50mm→1,0 |
-| `rain_72h` — chuva acumulada em 72h | 20% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm→0, 50mm→0,5, 100mm→1,0 |
-| `terrain_slope` — declividade do terreno | 15% | NASA SRTM | pré-processado (0=plano/risco maior, 1=íngreme/risco menor) |
-| `hydro_proximity` — proximidade a rio/canal | 12% | ANA/BHO + hidrografia local | pré-processado (0=longe, 1=próximo) |
+| `rain_peak_3h` — pico de chuva nas últimas 3h | 22% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm/h→0, 10mm/h→0,5, 30mm/h→1,0 |
+| `rain_1h` — chuva na última hora | 15% | Open-Meteo (camada 1) / WeatherAPI.com (camada 2) | 0mm→0, 25mm→0,5, 50mm→1,0 |
+| `rain_72h` — chuva acumulada em 72h | 16% | MERGE/CPTEC (ou Open-Meteo, o maior dos dois) | 0mm→0, 50mm→0,5, 100mm→1,0 |
+| `terrain_slope` — declividade do terreno | 14% | NASA SRTM | pré-processado (0=plano/risco maior, 1=íngreme/risco menor) |
+| `soil_moisture` — umidade do solo | 14% | Open-Meteo (índice ponderado de 4 profundidades) | 0 a 1, já normalizado na origem |
+| `hydro_proximity` — proximidade a rio/canal | 11% | ANA/BHO + hidrografia local | pré-processado (0=longe, 1=próximo) |
 | `tide_level` — nível de maré | 8% | CPTEC/Marinha — **fallback neutro 0,5, fonte fora do ar** | 0 a 1 (só onde há `tide_code`) |
 
-A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação linear em dois trechos usando o ponto médio como referência de 0,5, não uma reta única até o máximo. Dá mais sensibilidade na faixa "moderada" da variável.
+A normalização usa `normalizeLinear(valor, meio, máximo)` — interpolação linear em dois trechos usando o ponto médio como referência de 0,5, não uma reta única até o máximo. Dá mais sensibilidade na faixa "moderada" da variável. `soil_moisture` é exceção: já vem normalizada 0-1 na origem (ver seção própria), não passa por `normalizeLinear`.
+
+## soil_moisture — umidade do solo
+
+Adicionada em 19/08/2026 como 7ª variável — o mesmo evento de chuva pode gerar enchente severa ou ser absorvido sem problema dependendo de quanta água o solo já retém (pilar da metodologia Flash Flood Guidance, NWS/NOAA — ver `docs/studies/variaveis-hidrologicas.md`).
+
+`lib/weather.ts` busca 4 profundidades via Open-Meteo hourly (`soil_moisture_0_to_7cm`, `_7_to_28cm`, `_28_to_100cm`, `_100_to_255cm`) e calcula um índice ponderado pra hora mais recente:
+
+```
+índice = 0,0-7cm × 0,40 + 7-28cm × 0,30 + 28-100cm × 0,20 + 100-255cm × 0,10
+```
+
+Pesos maiores nas camadas mais rasas — mais diretamente ligadas ao escoamento superficial imediato; camadas profundas contam menos, mas ainda influenciam a capacidade de absorção ao longo de uma chuva prolongada. Open-Meteo retorna em m³/m³ (0,0 a ~0,8 dependendo do solo); normalizado dividindo por 0,5 (teto razoável) e limitado a 1.
+
+Persistida em `weather_cache.soil_moisture` e `risk_scores.soil_moisture` (migração 044) — a segunda é necessária pro `RiskFactors.tsx` (painel de bairro) mostrar o fator, já que o componente lê `RiskScore` (colunas de `risk_scores`), não o `weather_cache` ao vivo.
+
+**Camada 2 (WeatherAPI.com) e fallback neutro usam 0,5** — nenhuma das duas fornece umidade do solo.
 
 ## Pesos regionais
 
@@ -47,7 +66,8 @@ Independente do score, o bairro entra diretamente em crítico se:
 
 1. `rain_1h > 50mm` — chuva extrema na última hora.
 2. `tide_level > 0,8` **e** `rain_3h > 20mm` **e** bairro costeiro **e** município com `tide_code` **e** dado de maré com menos de 26h de idade.
-3. `rain_72h > 100mm` **e** `rain_1h > 1mm` — solo saturado recebendo chuva nova (limiar acima de 0 pra não disparar com ruído de sensor/arredondamento).
+
+**Regra 3 removida (19/08/2026)**: existia uma terceira regra (`rain_72h > 100mm` **e** `rain_1h > 1mm`, disparando crítico como proxy binário de "solo saturado recebendo chuva nova"). Com `soil_moisture` entrando como variável real e ponderada no score (ver acima), esse proxy binário ficou redundante e mais grosseiro que o sinal contínuo que passou a substituí-lo — solo saturado agora empurra o score de forma proporcional à saturação real, em vez de um corte abrupto em dois limiares de mm.
 
 ### Guarda de recência da regra 2
 
@@ -55,12 +75,13 @@ A regra de maré alta + chuva costeira só avalia se o dado de maré usado tiver
 
 ## Maré condicional
 
-Quando `city.tide_code` é `null`, a variável de maré é excluída e seu peso de 8% redistribuído proporcionalmente entre as outras 5 variáveis:
-- `rain_peak_3h`: 25% → 27,2%
-- `rain_1h`: 20% → 21,7%
-- `rain_72h`: 20% → 21,7%
-- `terrain_slope`: 15% → 16,3%
-- `hydro_proximity`: 12% → 13,0%
+Quando `city.tide_code` é `null`, a variável de maré é excluída e seu peso de 8% redistribuído proporcionalmente entre as outras 6 variáveis:
+- `rain_peak_3h`: 22% → 23,9%
+- `rain_1h`: 15% → 16,3%
+- `rain_72h`: 16% → 17,4%
+- `terrain_slope`: 14% → 15,2%
+- `soil_moisture`: 14% → 15,2%
+- `hydro_proximity`: 11% → 12,0%
 
 Hoje isso também é o efeito prático de `tide_level` estar sempre em fallback neutro nas 108 cidades **com** `tide_code` — o valor 0,5 entra no cálculo ponderado normalmente (não é a mesma coisa que redistribuição, mas o efeito líquido é próximo: a variável de maré não reflete dado real de nenhuma cidade hoje).
 
