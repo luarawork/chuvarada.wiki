@@ -31,6 +31,7 @@ O que falta, organizado por urgência. Reflete o estado real do projeto — iten
 - **Shapefile de bairro real para São Paulo, Campinas e Sorocaba** — sem fonte pública disponível hoje; reavaliar se uma fonte oficial surgir.
 - **Hidrografia local do Ceará (IPECE)** — geoportal inacessível durante toda a tentativa, nunca chegou a ser baixada.
 - **Hidrografia local do Rio de Janeiro (INEA)** — inacessível em 4 tentativas por caminhos diferentes (portal estadual da água fora do ar, INEA com erro de certificado SSL, FTP do IBGE só com arquivo monolítico de 1-2GB de todos os temas juntos, serviço ArcGIS leve que trava em qualquer consulta). Minas Gerais foi integrada com sucesso no mesmo esforço (IGAM/IDE-Sisema via WFS); RJ segue pendente, múltiplas tentativas sem sucesso — reavaliar se o INEA ou o IBGE mudarem a forma de publicar o dado.
+- **Centroide ponderado pela população para distritos** — 821 municípios têm distritos com centroide geométrico muito longe da área urbana real (fator médio >10× a área dos bairros reais do mesmo município, concentrado na Amazônia). Usar os Agregados por Setores Censitários do Censo 2022 pra recalcular `centroid_lat`/`centroid_lng` ponderado pela população — mesmo processo do reprocessamento por ordem de Strahler. Ver `docs/reports/investigacao_distritos_bairros.md`.
 
 ## Investigações concluídas recentemente
 
