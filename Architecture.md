@@ -156,7 +156,23 @@ O UPSERT condicional acima tem um efeito colateral: `fetched_at` avança sempre 
 
 ## Reprocessamento de hydro_proximity com ordem de Strahler
 
-`scripts/python/process_bho_strahler.py` (novo, complementar a `process_bho.py`) recalcula `hydro_proximity` ponderando pela ordem de Strahler (`nuordemcda`) e área de bacia contribuinte (`nuareabacc`) da BHO/ANA, em vez de tratar todo curso d'água com o mesmo peso — o cálculo original (`unary_union` de toda a hidrografia) deixava a variável saturada perto de 1,0 pra 99% dos bairros do país. Aplicado em RN e RS até agora; Brasil inteiro pendente. Ver [Score Model](Score-Model) pro detalhe dos pesos e do impacto medido, e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md) pra decisão completa.
+`scripts/python/process_bho_strahler.py` (novo, complementar a `process_bho.py`) recalcula `hydro_proximity` ponderando pela ordem de Strahler (`nuordemcda`) e área de bacia contribuinte (`nuareabacc`) da BHO/ANA, em vez de tratar todo curso d'água com o mesmo peso — o cálculo original (`unary_union` de toda a hidrografia) deixava a variável saturada perto de 1,0 pra 99% dos bairros do país. Aplicado nacionalmente (28.483 bairros, 27 estados + DF); o script ganhou depois um `--ids-file` pra reprocessar só um subconjunto (usado no reprocessamento pós-correção de centroide de distritos, ver abaixo). Ver [Score Model](Score-Model) pro detalhe dos pesos e do impacto medido, e [ADR-008](https://github.com/luarawork/chuvarada/blob/main/docs/architecture/ADR-008-strahler-hydro-proximity.md) pra decisão completa.
+
+## Distritos vs bairros
+
+O banco tem dois tipos de unidade intraurbana:
+- `name_source='bairro'`: shapefile de bairro real do IBGE
+- `name_source='distrito'`: distrito administrativo (fallback,
+  usado quando o município não tem shapefile de bairro completo)
+
+Distritos cobrem áreas rurais grandes — em 821 municípios, com
+área média >10× maior que os bairros reais do mesmo município
+(casos extremos concentrados na Amazônia). Centroides corrigidos
+em agosto/2026 (10.542 distritos) para centroide ponderado pela
+população do Censo 2022, em vez do centroide geométrico do
+polígono inteiro — ver [Database](Database) pro detalhe do
+reprocessamento. Diferenciação visual no mapa (borda tracejada,
+aviso no DetailPanel) ainda não implementada — ver [Roadmap](Roadmap).
 
 ## Camadas de fallback de clima
 

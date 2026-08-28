@@ -153,6 +153,15 @@ Belém e Manaus terem ficado um pouco mais baixas que as outras 3 capitais de re
 
 Conclusão: as médias baixas refletem geografia real (interior sem rio de porte), não uma limitação do raio de busca. Recomendação: manter o raio de 0,2° como está.
 
+**Nota sobre distritos administrativos (agosto/2026):**
+855 municípios têm distritos (name_source='distrito') com
+centroides corrigidos para centroide ponderado pela população
+(Censo 2022). Antes da correção, centroides geométricos de
+polígonos enormes ficavam centenas de km da população real.
+4.522 distritos tiveram hydro_proximity recalculado após
+a correção de centroide. Ver [Database](Database) e
+`docs/reports/investigacao_distritos_bairros.md`.
+
 ## Previsão de score pros próximos 7 dias
 
 `lib/riskForecast.ts` roda o mesmo `calculateScore()` uma vez por dia, usando a previsão diária de chuva da Open-Meteo (`getDailyRainForecast`) em vez de dado observado — vento/umidade/pressão entram como valores neutros fixos, então só a chuva prevista muda o resultado de um dia pro outro. `tide_level` usado é `0,5` fixo se o município tem `tide_code`, senão `null` (nunca o valor real do dia, que não existe pra data futura) — por isso a regra 2 de crítico automático nunca dispara numa previsão futura. Cada dia carrega uma `confidence` que decai linearmente de 1,0 (hoje) a 0,4 (dia 7), refletindo que a incerteza meteorológica cresce com o horizonte de previsão. Consumido por `GET /api/forecast/[neighborhoodId]` (ver [APIs](APIs)) e exibido na aba "Próximos dias" do painel de bairro (ver [Features](Features)).

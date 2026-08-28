@@ -171,6 +171,40 @@ O plano gratuito do Supabase tem teto de 500MB. `scripts/maintenance.sql` docume
 
 **Detecção de bloat agora é automática**: `scripts/python/monitor_health.py` (rodado pela mesma Action `monitor-health.yml`) consulta `pg_stat_user_tables` diariamente e alerta (🔴 issue no GitHub) quando alguma tabela passa de 50% de linhas mortas — adicionado depois do achado de `municipalities` (163MB de bloat de TOAST, ver acima) ter passado despercebido até um diagnóstico manual. A métrica de dead tuple do Postgres não cobre bloat de TOAST especificamente (só a tabela principal), então o monitor pode não pegar 100% dos casos — mas cobre o padrão mais comum (linha reescrita muitas vezes sem `VACUUM FULL`).
 
+## Reprocessamento de centroides de distritos (agosto/2026)
+
+**Problema:** centroide geométrico de distritos enormes
+ficava centenas de km da população real.
+
+**Solução:** centroide ponderado pela população usando
+Agregados por Setores Censitários do Censo 2022 (IBGE).
+Fonte: `{UF}_setores_CD2022.gpkg` (geoftp.ibge.gov.br).
+
+**Resultado:**
+- 10.542 distritos reprocessados
+- WEIGHTED: 10.540 (centroide ponderado por população)
+- GEOMETRIC_FALLBACK: 2 (áreas com população = 0)
+- NO_MATCH: 0 (100% de match por nome normalizado)
+- 4.522 com `hydro_proximity` recalculado (só os que mudaram
+  de célula de grade ~10km, ver [Score Model](Score-Model))
+- `terrain_slope` não foi reprocessado — o cálculo opera sobre
+  o polígono do distrito (`geometry_simplified`), que não mudou,
+  então o valor seria idêntico ao já armazenado
+
+**Scripts:**
+- `scripts/recalculate_district_centroids.js` (Node — sem
+  Python real disponível no ambiente na hora, reimplementa
+  a leitura de geometria GeoPackage/WKB e o centroide por
+  área diretamente, ver `scripts/lib/wkb_centroid.js`)
+- `scripts/python/process_bho_strahler.py` (`--ids-file`,
+  usa o Python embutido do projeto — `PYTHON_EMBED_PATH`)
+- `scripts/one-off/extract_changed_district_ids.py`
+
+**Maior correção:** Tapauá/AM — 305km de deslocamento de
+centroide, `hydro_proximity` 0,398 → 0,802.
+
+Ver [design-principles.md](https://github.com/luarawork/chuvarada/blob/main/docs/design-principles.md) e `docs/reports/investigacao_distritos_bairros.md`.
+
 ## Migrações (001 a 045)
 
 | # | Arquivo | O que faz |
